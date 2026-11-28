@@ -23,6 +23,7 @@ func _init() -> void:
 	test_villages()
 	test_hex_coord()
 	test_attributes()
+	test_diplomacy()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -448,3 +449,83 @@ func test_attributes() -> void:
 	check(GameState.from_json(s.to_json()).players[0]["char"] == s.players[0]["char"], "Charakter ueberlebt JSON")
 	s.players[0]["companion"] = {"species": "baer"}
 	check(s.carry_limit(0) == Attributes.carry_limit(fast) + 5, "Baer-Begleiter: +5 Tragen")
+
+
+func tribe_state(round_number: int) -> GameState:
+	var s := GameState.new_game(["A", "B"], [Vector2i(3, 4), Vector2i(0, 0)], 0, "t", {"season_length": 10})
+	s.round_number = round_number
+	s.villages = {"3,3,V": "village_baer_0"}
+	return s
+
+
+func tribe_do(s: GameState, m: HexMap, o: WorldObjects, type: String, extra := {}) -> String:
+	var mv := GameRules.make_tribe_move(s, o, type, "3,3,V", extra)
+	var err := GameRules.validate(s, m, mv, o)
+	if err == "":
+		GameRules.apply(s, mv)
+	return err
+
+
+func test_diplomacy() -> void:
+	var m := small_map()
+	var o := WorldObjects.from_dict({"3,3,V": "village_baer_0"})
+	var info := Villages.animal("village_baer_0")
+	check(info["species"] == "baer" and info["village"] != "" and info["name"] != "", "Stamm hat Namen, Dorf und Anfuehrer")
+	check(Villages.animal("village_baer_1")["village"] != info["village"], "Zweiter Baerenstamm heisst anders")
+	var s := tribe_state(1)
+	check(Diplomacy.relation(s, 0, "3,3,V", "village_baer_0") == 0, "Fremde Art: Beziehung 0")
+	s.players[1]["char"]["species"] = "baer"
+	check(Diplomacy.relation(s, 1, "3,3,V", "village_baer_0") == Diplomacy.SAME_SPECIES_BONUS, "Eigene Art: Startbonus")
+	# Geschenk: Baer mag Fisch (3 Punkte je Stueck)
+	s.players[0]["inv"]["fisch"] = 5
+	check(tribe_do(s, m, o, GameRules.TYPE_GIFT, {"item": "fisch", "amount": 1}) == "", "Geschenk geht")
+	check(Diplomacy.relation(s, 0, "3,3,V", "village_baer_0") == 3, "Fisch bringt 3 Punkte")
+	check(s.players[0]["inv"]["fisch"] == 4, "Fisch ist weg")
+	check(tribe_do(s, m, o, GameRules.TYPE_TRADE, {"index": 0}) != "", "Handel erst ab freundlich")
+	check(tribe_do(s, m, o, GameRules.TYPE_RECRUIT) != "", "Begleiter erst ab vertraut")
+	# Herbst: Baer braucht 3 Fisch -> zaehlt doppelt
+	var a := tribe_state(21)
+	a.players[0]["inv"]["fisch"] = 5
+	check(Diplomacy.need(a, "village_baer_0") == {"fisch": 3}, "Herbst-Beduerfnis: 3 Fisch")
+	tribe_do(a, m, o, GameRules.TYPE_GIFT, {"item": "fisch", "amount": 2})
+	check(Diplomacy.relation(a, 0, "3,3,V", "village_baer_0") == 12, "Gebrauchter Fisch zaehlt doppelt (12)")
+	check(not Diplomacy.need_fulfilled(a, 0, "3,3,V", "village_baer_0"), "2 von 3 geliefert")
+	tribe_do(a, m, o, GameRules.TYPE_GIFT, {"item": "fisch", "amount": 2})
+	check(Diplomacy.need_fulfilled(a, 0, "3,3,V", "village_baer_0"), "Beduerfnis erfuellt")
+	check(Diplomacy.relation(a, 0, "3,3,V", "village_baer_0") == 12 + 9, "Rest: 1 gebraucht (6) + 1 normal (3)")
+	# Handel ab freundlich
+	Diplomacy.set_relation(a, 0, "3,3,V", 25)
+	a.players[0]["inv"]["fisch"] = 2
+	check(tribe_do(a, m, o, GameRules.TYPE_TRADE, {"index": 0}) == "", "Handel ab freundlich")
+	check(a.players[0]["inv"]["fisch"] == 0 and a.players[0]["inv"]["holz"] == 3, "2 Fisch gegen 3 Holz")
+	# Begleiter ab vertraut, nur einer
+	Diplomacy.set_relation(a, 0, "3,3,V", 55)
+	var carry_before := a.carry_limit(0)
+	check(tribe_do(a, m, o, GameRules.TYPE_RECRUIT) == "", "Begleiter ab vertraut")
+	check(a.players[0]["companion"]["species"] == "baer" and a.carry_limit(0) == carry_before + 5, "Baer-Begleiter traegt mit")
+	check(tribe_do(a, m, o, GameRules.TYPE_RECRUIT) != "", "Nur ein Begleiter pro Spieler")
+	var dismiss := {"type": GameRules.TYPE_DISMISS, "player": 0, "round": a.round_number}
+	check(GameRules.validate(a, m, dismiss, o) == "", "Begleiter entlassen geht")
+	GameRules.apply(a, dismiss)
+	check(a.players[0]["companion"].is_empty(), "Begleiter ist weg")
+	# Verbuendet: Vorraete
+	var b := tribe_state(1)
+	Diplomacy.set_relation(b, 0, "3,3,V", 80)
+	check(tribe_do(b, m, o, GameRules.TYPE_PICKUP) != "", "Direkt nach dem Buendnis: noch nichts da")
+	end_turns(b, 8)  # 2 Spieler -> 4 Runden
+	check(Diplomacy.pending_stock(b, 0, "3,3,V", "village_baer_0") == {"holz": 4}, "Baer produziert 1 Holz pro Runde")
+	b.players[0]["steps_left"] = 4
+	check(tribe_do(b, m, o, GameRules.TYPE_PICKUP) == "", "Abholen geht")
+	check(b.players[0]["inv"]["holz"] == 4 and Diplomacy.pending_stock(b, 0, "3,3,V", "village_baer_0").is_empty(), "Holz abgeholt, Lager leer")
+	# Nicht erfuelltes Beduerfnis: befreundeter Stamm ist enttaeuscht
+	var c := tribe_state(21)
+	Diplomacy.set_relation(c, 0, "3,3,V", 30)
+	while c.season() == Terrain.AUTUMN:
+		GameRules.apply(c, GameRules.make_end_turn(c))
+	check(Diplomacy.relation(c, 0, "3,3,V", "village_baer_0") == 30 - Diplomacy.NEED_PENALTY, "Herbst ohne Fisch: -%d" % Diplomacy.NEED_PENALTY)
+	check(GameState.from_json(a.to_json()).relations == a.relations, "Beziehungen ueberleben JSON")
+	# Nebel des Krieges
+	var f := tribe_state(1)
+	check(f.is_explored(0, Vector2i(3, 4)) and not f.is_explored(0, Vector2i(30, 30)), "Start aufgedeckt, Fernes nicht")
+	GameRules.apply(f, GameRules.make_move_to(f, m, Vector2i(5, 5)))
+	check(f.is_explored(0, Vector2i(5, 5) + Vector2i(1, 1) * f.sight_range(0)), "Laufen deckt Sichtweite auf")

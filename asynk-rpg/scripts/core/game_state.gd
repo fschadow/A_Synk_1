@@ -25,6 +25,16 @@ var history: Array[Dictionary] = []
 ## id (siehe WorldObjects) -> {"amount": int, "since": int, "gone": bool}
 ## amount = Vorrat in Runde since; danach waechst er ggf. nach (resource_amount()).
 var resources: Dictionary = {}
+## Tier-Staemme auf der Karte: Dorf-ID -> Art (fuer Rundenberechnungen ohne Karte).
+var villages: Dictionary = {}
+## Beziehungen pro Spieler: Spieler-ID -> {Dorf-ID: -100..100} (siehe Diplomacy)
+var relations: Dictionary = {}
+## Buendnisse: Spieler-ID -> {Dorf-ID: Runde, seit der der Stamm produziert}
+var alliances: Dictionary = {}
+## Gelieferte Beduerfnisse: Spieler-ID -> {Dorf-ID: {"key": "y0_s2", "items": {}}}
+var needs_done: Dictionary = {}
+## Erkundete Felder (Nebel des Krieges): Spieler-ID -> {"x,y": 1}
+var explored: Dictionary = {}
 
 
 ## steps_per_turn wird nicht mehr benutzt (Bewegung kommt aus den Attributen),
@@ -38,6 +48,8 @@ static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0,
 	for i in names.size():
 		s.players.append(make_player(i, str(names[i]), start_cells[i], chars[i] if i < chars.size() else {}))
 	s.players[0]["steps_left"] = s.move_points(0)
+	for i in s.players.size():
+		s.reveal(i, s.players[i]["pos"])
 	return s
 
 
@@ -53,6 +65,20 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"char": Attributes.normalize_char(character),
 		"companion": {},
 	}
+
+
+## Felder um center fuer den Spieler aufdecken (Sichtweite PER + INT).
+func reveal(i: int, center: Vector2i) -> void:
+	var pid: String = players[i]["id"]
+	if not explored.has(pid):
+		explored[pid] = {}
+	var seen: Dictionary = explored[pid]
+	for c in HexCoord.area(center, sight_range(i)):
+		seen["%d,%d" % [c.x, c.y]] = 1
+
+
+func is_explored(i: int, cell: Vector2i) -> bool:
+	return explored.get(players[i]["id"], {}).has("%d,%d" % [cell.x, cell.y])
 
 
 ## Schritte pro Zug (END + DEX).
@@ -141,6 +167,11 @@ func to_dict() -> Dictionary:
 		"players": ps,
 		"history": history.duplicate(true),
 		"resources": resources.duplicate(true),
+		"villages": villages.duplicate(),
+		"relations": relations.duplicate(true),
+		"alliances": alliances.duplicate(true),
+		"needs_done": needs_done.duplicate(true),
+		"explored": explored.duplicate(true),
 	}
 
 
@@ -170,9 +201,39 @@ static func from_dict(d: Dictionary) -> GameState:
 			"since": int(r.get("since", 1)),
 			"gone": bool(r.get("gone", false)),
 		}
+	s.villages = _dict(d.get("villages", {}))
+	s.relations = _int_values(d.get("relations", {}))
+	s.alliances = _int_values(d.get("alliances", {}))
+	s.needs_done = _dict(d.get("needs_done", {})).duplicate(true)
+	for pid in _dict(d.get("explored", {})):
+		var seen := {}
+		for key in d["explored"][pid]:
+			seen[str(key)] = 1
+		s.explored[str(pid)] = seen
+	for entry in s.needs_done.values():
+		for v in entry.values():
+			var items := {}
+			for item in v.get("items", {}):
+				items[item] = int(v["items"][item])
+			v["items"] = items
 	for m in d.get("history", []):
 		s.history.append(GameRules.normalize_move(m))
 	return s
+
+
+static func _dict(raw) -> Dictionary:
+	return raw if raw is Dictionary else {}
+
+
+## {a: {b: Zahl}} mit ganzen Zahlen (JSON liefert Kommazahlen).
+static func _int_values(raw) -> Dictionary:
+	var out := {}
+	for a in _dict(raw):
+		var inner := {}
+		for b in raw[a]:
+			inner[str(b)] = int(raw[a][b])
+		out[str(a)] = inner
+	return out
 
 
 static func _read_inventory(raw: Dictionary) -> Dictionary:

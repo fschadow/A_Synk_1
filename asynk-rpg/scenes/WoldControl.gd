@@ -14,6 +14,7 @@ var _start_zoom: Vector2
 var _cam_tween: Tween
 var _village_dialog: VillageDialog
 var village_view: VillageView
+var fog: FogView
 
 
 func _ready() -> void:
@@ -29,6 +30,9 @@ func _ready() -> void:
 	_fell_dialog.cancel_button_text = "Abbrechen"
 	_fell_dialog.confirmed.connect(func(): Session.request_action(_pending_fell, ResourceConfig.ACT_FELL))
 	$CanvasLayer.add_child(_fell_dialog)
+	fog = FogView.new()
+	fog.name = "FogView"
+	add_child(fog)
 	village_view = VillageView.new()
 	village_view.name = "VillageView"
 	add_child(village_view)
@@ -63,7 +67,7 @@ func _on_tap(screen_pos: Vector2) -> void:
 	var cell: Vector2i = Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
 	# Tippen auf ein Tier-Dorf oeffnet den Dialog (egal welche Faehigkeit).
 	for id in Session.objects.ids_at(cell):
-		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE:
+		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE and not fog.is_fogged(Session.state, cell):
 			_village_dialog.open(id)
 			return
 	var action: String = Glob.action_for(Glob.CurStatus)

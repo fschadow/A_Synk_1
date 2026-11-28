@@ -75,6 +75,7 @@ func new_game(names: Array = player_names) -> void:
 	var chars: Array = Net.player_chars() if Net.is_active() else []
 	state = GameState.new_game(names, pick_start_cells(names.size()), GameRules.STEPS_PER_TURN,
 		scene_file_path_or_name(), settings, chars)
+	_register_villages(state)
 	_save()
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
@@ -121,6 +122,13 @@ func _setup_map(settings: Dictionary) -> void:
 	map_ready.emit(gen)
 
 
+## Tier-Staemme der Karte im Spielstand vermerken (fuer Rundenberechnungen).
+func _register_villages(s: GameState) -> void:
+	for id in objects.ids():
+		if Villages.is_village(objects.kind(id)):
+			s.villages[id] = objects.kind(id)
+
+
 ## Gemalte Standardkarte: ein paar Tier-Doerfer an festen (reproduzierbaren)
 ## Stellen auf freien Feldern verteilen.
 func _add_standard_villages() -> void:
@@ -141,6 +149,8 @@ func load_state(s: GameState) -> void:
 	if state == null or state.settings != s.settings:
 		_setup_map(s.settings)
 	state = s
+	if state.villages.is_empty():
+		_register_villages(state)
 	_save()
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
@@ -208,6 +218,19 @@ func request_action(cell: Vector2i, action: String) -> bool:
 		move_rejected.emit(plan["error"])
 		return false
 	return _request(plan["moves"])
+
+
+## Zug bei einem Tier-Stamm (Geschenk, Handel, Abholen, Begleiter).
+func request_tribe(type: String, village_id: String, extra := {}) -> bool:
+	if not _may_act():
+		return false
+	return _request([GameRules.make_tribe_move(state, objects, type, village_id, extra)])
+
+
+func request_dismiss() -> bool:
+	if not _may_act():
+		return false
+	return _request([{"type": GameRules.TYPE_DISMISS, "player": state.current_player, "round": state.round_number}])
 
 
 ## Auftrag im Tier-Dorf abgeben.

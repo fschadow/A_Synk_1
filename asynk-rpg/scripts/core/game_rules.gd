@@ -8,6 +8,11 @@ extends RefCounted
 ##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L"}
 ##   {"type": "join",     "player": 3, "round": 5, "name": "Mia", "pos": [x, y]}
 ##   {"type": "quest",    "player": 0, "round": 2, "target": "x,y,V", "quest": "fuchs_1"}
+##   {"type": "gift",     ..., "target": "x,y,V", "item": "obst", "amount": 1, "points": 3}
+##   {"type": "trade",    ..., "target": "x,y,V", "index": 0}
+##   {"type": "pickup",   ..., "target": "x,y,V"}      (Vorraete eines Verbuendeten)
+##   {"type": "recruit",  ..., "target": "x,y,V"}      (Begleiter, ab "vertraut")
+##   {"type": "dismiss",  "player": 0, "round": 2}     (Begleiter entlassen)
 ##
 ## "join": ein neuer Spieler steigt in ein laufendes Spiel ein (nur der Host
 ## erzeugt diesen Zug). Er kommt ans Ende der Zugreihenfolge.
@@ -28,6 +33,13 @@ const TYPE_END_TURN := "end_turn"
 const TYPE_HARVEST := "harvest"
 const TYPE_JOIN := "join"
 const TYPE_QUEST := "quest"
+const TYPE_GIFT := "gift"
+const TYPE_TRADE := "trade"
+const TYPE_PICKUP := "pickup"
+const TYPE_RECRUIT := "recruit"
+const TYPE_DISMISS := "dismiss"
+## Zuege bei einem Tier-Stamm (Figur muss im oder am Dorf stehen, kostet keine Schritte).
+const TRIBE_TYPES := [TYPE_QUEST, TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT]
 const MAX_PLAYERS := 20
 
 
@@ -51,16 +63,21 @@ static func make_move_to(state: GameState, map: HexMap, target: Vector2i) -> Dic
 ## Schritte, um ein Feld zu betreten (0 = geht nicht), je nach Gelaende,
 ## Jahreszeit und Winterhaerte.
 static func step_cost(state: GameState, map: HexMap, cell: Vector2i) -> int:
-	if not map.is_walkable(cell):
-		return 0
-	return Terrain.move_cost(map.kind_at(cell), state.season(), state.winter_level())
+	return cost_func(state, map).call(cell)
 
 
 static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var season := state.season()
 	var winter := state.winter_level()
+	var river := int(Attributes.companion_ability(state.current().get("companion", {})).get("river_cost", 0))
 	return func(cell: Vector2i) -> int:
-		return Terrain.move_cost(map.kind_at(cell), season, winter) if map.is_walkable(cell) else 0
+		if not map.is_walkable(cell):
+			return 0
+		var kind := map.kind_at(cell)
+		var cost := Terrain.move_cost(kind, season, winter)
+		if river > 0 and kind == Terrain.RIVER and cost > 0:
+			cost = river  # Biber-Begleiter: Fluss kostet weniger
+		return cost
 
 
 ## Von wo aus kann man an diesem Objekt arbeiten? Gewaesser vom Feld selbst
@@ -188,6 +205,10 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return _validate_harvest(state, map, move, objects)
 		TYPE_QUEST:
 			return _validate_quest(state, map, move, objects)
+		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
+			return _validate_tribe(state, map, move, objects)
+		TYPE_DISMISS:
+			return "" if not state.players[player].get("companion", {}).is_empty() else "Du hast keinen Begleiter"
 		_:
 			return "Unbekannter Zugtyp %s" % move.get("type")
 
@@ -242,6 +263,58 @@ static func _validate_quest(state: GameState, map: HexMap, move: Dictionary, obj
 	return ""
 
 
+## Zug bei einem Tier-Stamm bauen (fuer den aktuellen Spieler).
+static func make_tribe_move(state: GameState, objects: WorldObjects, type: String, village_id: String, extra := {}) -> Dictionary:
+	var m := {"type": type, "player": state.current_player, "round": state.round_number, "target": village_id}
+	m.merge(extra, true)
+	if type == TYPE_GIFT:
+		var kind := objects.kind(village_id)
+		m["points"] = Diplomacy.gift_points(state, state.current_player, village_id, kind, str(m.get("item", "")), int(m.get("amount", 1)))
+	return m
+
+
+static func _validate_tribe(state: GameState, map: HexMap, move: Dictionary, objects: WorldObjects) -> String:
+	var target := str(move.get("target", ""))
+	var kind := objects.kind(target) if objects else ""
+	if not Villages.is_village(kind):
+		return "Hier ist kein Dorf"
+	var i := int(move["player"])
+	var me := state.players[i]
+	if not work_cells(state, map, target).has(me["pos"]):
+		return "Geh näher ans Dorf heran"
+	var rel := Diplomacy.relation(state, i, target, kind)
+	match move["type"]:
+		TYPE_GIFT:
+			var item := str(move.get("item", ""))
+			var amount := int(move.get("amount", 0))
+			if not me["inv"].has(item) or amount < 1 or me["inv"][item] < amount:
+				return "Davon hast du nicht genug"
+			if int(move.get("points", -1)) != Diplomacy.gift_points(state, i, target, kind, item, amount):
+				return "Geschenkwert passt nicht"
+		TYPE_TRADE:
+			if rel < Diplomacy.FRIENDLY:
+				return "Handel erst ab „freundlich“"
+			var list := Diplomacy.trades(kind)
+			var idx := int(move.get("index", -1))
+			if idx < 0 or idx >= list.size():
+				return "Diesen Handel gibt es nicht"
+			var t: Dictionary = list[idx]
+			for item in t["give"]:
+				if me["inv"].get(item, 0) < int(t["give"][item]):
+					return "Dir fehlt: %s" % Villages.items_text(t["give"])
+		TYPE_PICKUP:
+			if rel < Diplomacy.ALLIED:
+				return "Vorräte gibt es nur bei Verbündeten"
+			if Diplomacy.pending_stock(state, i, target, kind).is_empty():
+				return "Noch nichts abzuholen"
+		TYPE_RECRUIT:
+			if rel < Diplomacy.TRUSTED:
+				return "Ein Begleiter schließt sich erst ab „vertraut“ an"
+			if not me.get("companion", {}).is_empty():
+				return "Du hast schon einen Begleiter"
+	return ""
+
+
 static func _blocked_reason(state: GameState, map: HexMap, c: Vector2i) -> String:
 	var k := map.kind_at(c)
 	if (k == Terrain.POND or k == Terrain.LAKE or k == Terrain.SHALLOW) and state.season() != Terrain.SUMMER:
@@ -292,8 +365,14 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			var me := state.players[m["player"]]
 			me["pos"] = _cell(m["path"][-1])
 			me["steps_left"] -= int(m["cost"]) if m.has("cost") else m["path"].size()
+			for raw in m["path"]:
+				state.reveal(m["player"], _cell(raw))
 		TYPE_HARVEST:
 			_apply_harvest(state, m)
+		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
+			_apply_tribe(state, m)
+		TYPE_DISMISS:
+			state.players[m["player"]]["companion"] = {}
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
 			var q := Villages.quest_by_id(m["quest"])
@@ -302,12 +381,19 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			for item in q.get("reward", {}):
 				me["inv"][item] = mini(me["inv"][item] + q["reward"][item], state.carry_limit(m["player"]))
 			me["quests"].append(m["quest"])
+			var vkind: String = state.villages.get(m["target"], "")
+			if vkind != "":
+				Diplomacy.add_relation(state, m["player"], m["target"], vkind, Diplomacy.quest_points(state, m["player"]))
 		TYPE_JOIN:
 			state.players.append(GameState.make_player(state.players.size(), m["name"], _cell(m["pos"]), m.get("char", {})))
+			state.reveal(state.players.size() - 1, _cell(m["pos"]))
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
 			state.current_player = (state.current_player + 1) % state.players.size()
 			if state.current_player == 0:
+				var length := int(state.settings.get("season_length", 0))
+				if state.season() >= 0 and Terrain.season_for(state.round_number + 1, length) != state.season():
+					Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
 				state.round_number += 1
 			state.players[state.current_player]["steps_left"] = state.move_points(state.current_player)
 	state.history.append(m)
@@ -321,6 +407,10 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var target: String = m["target"]
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
+	# Begleiter-Faehigkeit: z. B. Hase +1 Kraeuter beim Sammeln, Dachs +1 Stein beim Abbauen
+	var extra: Dictionary = Attributes.companion_ability(me.get("companion", {})).get("yield", {}).get(m["action"], {})
+	for item in extra:
+		y[item] = int(y.get(item, 0)) + int(extra[item])
 	for item in y:
 		me["inv"][item] = mini(me["inv"][item] + y[item], state.carry_limit(m["player"]))
 	if m["action"] == ResourceConfig.ACT_FELL:
@@ -329,6 +419,44 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var left := state.resource_amount(target, kind) - 1
 	var gone: bool = left <= 0 and not ResourceConfig.regrows(kind)
 	state.resources[target] = {"amount": left, "since": state.round_number, "gone": gone}
+
+
+static func _apply_tribe(state: GameState, m: Dictionary) -> void:
+	var i: int = m["player"]
+	var me := state.players[i]
+	var target: String = m["target"]
+	var kind: String = state.villages.get(target, "")
+	match m["type"]:
+		TYPE_GIFT:
+			var item: String = m["item"]
+			me["inv"][item] -= m["amount"]
+			# Beduerfnis der Jahreszeit mitzaehlen
+			var want := Diplomacy.need(state, kind)
+			if want.has(item):
+				var pid: String = me["id"]
+				if not state.needs_done.has(pid):
+					state.needs_done[pid] = {}
+				var entry: Dictionary = state.needs_done[pid].get(target, {})
+				if entry.get("key", "") != Diplomacy.need_key(state):
+					entry = {"key": Diplomacy.need_key(state), "items": {}}
+				entry["items"][item] = int(entry["items"].get(item, 0)) + m["amount"]
+				state.needs_done[pid][target] = entry
+			Diplomacy.add_relation(state, i, target, kind, m["points"])
+		TYPE_TRADE:
+			var t: Dictionary = Diplomacy.trades(kind)[m["index"]]
+			for item in t["give"]:
+				me["inv"][item] -= int(t["give"][item])
+			for item in t["get"]:
+				me["inv"][item] = mini(me["inv"][item] + int(t["get"][item]), state.carry_limit(i))
+			Diplomacy.add_relation(state, i, target, kind, Diplomacy.TRADE_POINTS)
+		TYPE_PICKUP:
+			var stock := Diplomacy.pending_stock(state, i, target, kind)
+			for item in stock:
+				me["inv"][item] = mini(me["inv"][item] + stock[item], state.carry_limit(i))
+			state.alliances[me["id"]][target] = state.round_number
+		TYPE_RECRUIT:
+			me["companion"] = {"species": Villages.species_of(kind), "village": target}
+			state.reveal(i, me["pos"])  # Sicht kann wachsen (Rabe, Fuchs, Eule)
 
 
 ## Spielt eine Liste von Zuegen auf einem Startstand nach. Bricht beim ersten
@@ -355,14 +483,15 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest"]:
+	for key in ["action", "target", "kind", "name", "quest", "item"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):
 		var c := _cell(move["pos"])
 		m["pos"] = [c.x, c.y]
-	if move.has("cost"):
-		m["cost"] = int(move["cost"])
+	for key in ["cost", "amount", "points", "index"]:
+		if move.has(key):
+			m[key] = int(move[key])
 	if move.has("char") and move["char"] is Dictionary:
 		m["char"] = Attributes.normalize_char(move["char"])
 	return m

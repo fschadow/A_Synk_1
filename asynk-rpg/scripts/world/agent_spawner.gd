@@ -34,9 +34,9 @@ func _ready() -> void:
 		session.move_applied.connect(_on_move_applied)
 
 
-## Neuer Spieler steigt ins laufende Spiel ein: Figur dazu erzeugen.
+## Neuer Spieler steigt ein bzw. Begleiter kommt/geht: Figuren auffrischen.
 func _on_move_applied(move: Dictionary, state: GameState) -> void:
-	if move["type"] == GameRules.TYPE_JOIN:
+	if move["type"] in [GameRules.TYPE_JOIN, GameRules.TYPE_RECRUIT, GameRules.TYPE_DISMISS]:
 		_on_game_started(state)
 
 
@@ -50,6 +50,7 @@ func _on_game_started(state: GameState) -> void:
 		if existing.has(i):
 			existing[i].get_parent().visible = true
 			apply_look(existing[i].get_parent(), state.players[i].get("char", {}))
+			apply_companion(existing[i].get_parent(), state.players[i].get("companion", {}))
 			continue
 		var body: Node2D = template.duplicate()
 		body.unique_name_in_owner = false
@@ -59,7 +60,25 @@ func _on_game_started(state: GameState) -> void:
 		agent.marker_color = color_for(i)
 		template.get_parent().add_child(body)
 		apply_look(body, state.players[i].get("char", {}))
+		apply_companion(body, state.players[i].get("companion", {}))
 		agent._on_game_started(state)
+
+
+## Begleiter als kleinere Figur neben dem Spieler (oder entfernen).
+static func apply_companion(body: Node2D, companion: Dictionary) -> void:
+	var old := body.get_node_or_null("Companion")
+	if companion.is_empty():
+		if old:
+			old.queue_free()
+		return
+	var sprite: Sprite2D = old if old else Sprite2D.new()
+	sprite.name = "Companion"
+	sprite.texture = figure_texture(Attributes.default_char(str(companion.get("species", "fuchs"))))
+	sprite.scale = Vector2(0.6, 0.6)
+	sprite.position = Vector2(52, 6)
+	sprite.offset = Vector2(0, -50)
+	if old == null:
+		body.add_child(sprite)
 
 
 ## Figur im Aussehen des Charakters (Tierart, Fell, Kleidung) zeigen.

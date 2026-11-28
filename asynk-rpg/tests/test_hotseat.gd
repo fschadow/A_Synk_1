@@ -118,6 +118,12 @@ func _ready() -> void:
 			break
 	if vid != "":
 		var vcell := WorldObjects.id_cell(vid)
+		check(world.fog.is_fogged(s, vcell), "Fernes Dorf liegt im Nebel")
+		world._on_tap(world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(vcell)))
+		check(not world.get_node("CanvasLayer/VillageDialog").visible, "Dorf im Nebel laesst sich nicht oeffnen")
+		s.reveal(s.current_player, vcell)
+		world.fog.refresh(s, true)
+		check(not world.fog.is_fogged(s, vcell), "Aufgedecktes Dorf ist sichtbar")
 		var vscreen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(vcell))
 		world._on_tap(vscreen)
 		var dlg = world.get_node("CanvasLayer/VillageDialog")
