@@ -9,6 +9,8 @@ extends Control
 
 ## "Zur Figur" gedrueckt: die Welt soll die Kamera auf die aktive Figur setzen.
 signal focus_requested
+## "Charakter" gedrueckt: Charakterbogen zeigen.
+signal sheet_requested
 
 var _session: GameSession
 var _info: Label
@@ -93,6 +95,11 @@ func _build() -> void:
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(focus)
+	var sheet := Button.new()
+	sheet.text = "Charakter"
+	sheet.pressed.connect(func(): sheet_requested.emit())
+	sheet.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(sheet)
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true

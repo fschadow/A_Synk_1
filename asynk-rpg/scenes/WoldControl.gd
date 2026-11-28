@@ -18,6 +18,7 @@ var fog: FogView
 var camp_view: CampView
 var weather_view: WeatherView
 var _store_dialog: StoreDialog
+var _sheet: CharacterSheet
 
 
 func _ready() -> void:
@@ -36,10 +37,14 @@ func _ready() -> void:
 	weather_view = WeatherView.new()
 	weather_view.name = "WeatherView"
 	add_child(weather_view)
-	move_child(weather_view, 0)  # unter der Bedienoberflaeche
+	$CanvasLayer.layer = 2  # Bedienoberflaeche ueber Regen/Schnee (Wetter-Ebene 1)
 	camp_view = CampView.new()
 	camp_view.name = "CampView"
 	add_child(camp_view)
+	_sheet = CharacterSheet.new()
+	_sheet.name = "CharacterSheet"
+	$CanvasLayer.add_child(_sheet)
+	Hud.sheet_requested.connect(func(): _sheet.open())
 	_store_dialog = StoreDialog.new()
 	_store_dialog.name = "StoreDialog"
 	$CanvasLayer.add_child(_store_dialog)
@@ -60,7 +65,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible:
+	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible or _sheet.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()
