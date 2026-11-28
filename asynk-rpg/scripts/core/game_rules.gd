@@ -13,6 +13,7 @@ extends RefCounted
 ##   {"type": "pickup",   ..., "target": "x,y,V"}      (Vorraete eines Verbuendeten)
 ##   {"type": "recruit",  ..., "target": "x,y,V"}      (Begleiter, ab "vertraut")
 ##   {"type": "dismiss",  "player": 0, "round": 2}     (Begleiter entlassen)
+##   {"type": "store",    ..., "item": "holz", "amount": 3}  (Lager: + einlagern, - auslagern)
 ##
 ## "join": ein neuer Spieler steigt in ein laufendes Spiel ein (nur der Host
 ## erzeugt diesen Zug). Er kommt ans Ende der Zugreihenfolge.
@@ -38,6 +39,7 @@ const TYPE_TRADE := "trade"
 const TYPE_PICKUP := "pickup"
 const TYPE_RECRUIT := "recruit"
 const TYPE_DISMISS := "dismiss"
+const TYPE_STORE := "store"
 ## Zuege bei einem Tier-Stamm (Figur muss im oder am Dorf stehen, kostet keine Schritte).
 const TRIBE_TYPES := [TYPE_QUEST, TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT]
 const MAX_PLAYERS := 20
@@ -136,6 +138,8 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 		return {"error": "Nicht genug Schritte zum Hinlaufen und Abbauen"}
 	var harvest := {"type": TYPE_HARVEST, "player": state.current_player, "round": state.round_number,
 		"action": action, "target": target, "kind": objects.kind(target)}
+	if action == ResourceConfig.ACT_FELL:
+		harvest["regrow"] = fell_regrows(state, map, objects, target)
 	# Abbau gegen den Stand NACH dem Hinlaufen pruefen (z. B. Tragegrenze).
 	var after := state.duplicate_state()
 	for m in moves:
@@ -209,6 +213,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return _validate_tribe(state, map, move, objects)
 		TYPE_DISMISS:
 			return "" if not state.players[player].get("companion", {}).is_empty() else "Du hast keinen Begleiter"
+		TYPE_STORE:
+			return _validate_store(state, move)
 		_:
 			return "Unbekannter Zugtyp %s" % move.get("type")
 
@@ -315,6 +321,36 @@ static func _validate_tribe(state: GameState, map: HexMap, move: Dictionary, obj
 	return ""
 
 
+static func _validate_store(state: GameState, move: Dictionary) -> String:
+	var me := state.players[int(move["player"])]
+	if me["pos"] != me["camp"]:
+		return "Das geht nur im eigenen Lager"
+	var item := str(move.get("item", ""))
+	var amount := int(move.get("amount", 0))
+	if not me["inv"].has(item) or amount == 0:
+		return "Ungültige Menge"
+	if amount > 0 and me["inv"][item] < amount:
+		return "So viel hast du nicht dabei"
+	if amount < 0 and me["store"][item] < -amount:
+		return "So viel liegt nicht im Lager"
+	if amount < 0 and me["inv"][item] - amount > state.carry_limit(int(move["player"])):
+		return "So viel kannst du nicht tragen"
+	return ""
+
+
+## Waechst ein gefaellter Baum nach? Nur im Wald und nur, wenn in der Naehe
+## (gleiches Feld oder Nachbarfeld) noch ein lebender Baum steht.
+static func fell_regrows(state: GameState, map: HexMap, objects: WorldObjects, target: String) -> bool:
+	var cell := WorldObjects.id_cell(target)
+	if not Terrain.FOREST_KINDS.has(map.kind_at(cell)):
+		return false
+	for c in HexCoord.area(cell, 1):
+		for id in objects.ids_at(c):
+			if id != target and ResourceConfig.is_tree(objects.kind(id)) and not state.is_gone(id):
+				return true
+	return false
+
+
 static func _blocked_reason(state: GameState, map: HexMap, c: Vector2i) -> String:
 	var k := map.kind_at(c)
 	if (k == Terrain.POND or k == Terrain.LAKE or k == Terrain.SHALLOW) and state.season() != Terrain.SUMMER:
@@ -341,6 +377,8 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 		return "Die Figur muss auf dem Feld stehen"
 	if Terrain.is_water(kind) and not Terrain.can_fish(kind, state.season(), state.winter_level()):
 		return "Zugefroren – hier kann man nicht fischen"
+	if action == ResourceConfig.ACT_FELL and bool(move.get("regrow", false)) != fell_regrows(state, map, objects, target):
+		return "Nachwachsen passt nicht zur Karte"
 	if me["steps_left"] < ResourceConfig.ACTION_STEP_COST:
 		return "Keine Schritte mehr übrig"
 	if state.is_gone(target):
@@ -373,6 +411,10 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			_apply_tribe(state, m)
 		TYPE_DISMISS:
 			state.players[m["player"]]["companion"] = {}
+		TYPE_STORE:
+			var me := state.players[m["player"]]
+			me["inv"][m["item"]] -= m["amount"]
+			me["store"][m["item"]] += m["amount"]
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
 			var q := Villages.quest_by_id(m["quest"])
@@ -414,7 +456,8 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	for item in y:
 		me["inv"][item] = mini(me["inv"][item] + y[item], state.carry_limit(m["player"]))
 	if m["action"] == ResourceConfig.ACT_FELL:
-		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true}
+		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true,
+			"regrow": bool(m.get("regrow", false))}
 		return
 	var left := state.resource_amount(target, kind) - 1
 	var gone: bool = left <= 0 and not ResourceConfig.regrows(kind)
@@ -492,6 +535,8 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 	for key in ["cost", "amount", "points", "index"]:
 		if move.has(key):
 			m[key] = int(move[key])
+	if move.has("regrow"):
+		m["regrow"] = bool(move["regrow"])
 	if move.has("char") and move["char"] is Dictionary:
 		m["char"] = Attributes.normalize_char(move["char"])
 	return m

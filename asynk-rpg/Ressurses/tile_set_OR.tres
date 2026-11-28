@@ -1,13 +1,14 @@
-[gd_resource type="TileSet" load_steps=3 format=3 uid="uid://cyuhkr8vdg4di"]
+[gd_resource type="TileSet" load_steps=5 format=3 uid="uid://cyuhkr8vdg4di"]
 
 [ext_resource type="Texture2D" uid="uid://df82nqwcncbk2" path="res://assets/tiles/Tiles-Objeckte_O-R.png" id="1_ey62v"]
+[ext_resource type="Texture2D" uid="uid://d0woctjkqm4ja" path="res://assets/tiles/Objekte-Natur.png" id="2_35siy"]
 
 [sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_35siy"]
 texture = ExtResource("1_ey62v")
 texture_region_size = Vector2i(256, 256)
 0:1/0 = 0
-0:1/0/y_sort_origin = 45
 0:1/0/texture_origin = Vector2i(120, 0)
+0:1/0/y_sort_origin = 45
 0:0/0 = 0
 0:0/0/texture_origin = Vector2i(120, 0)
 1:0/0 = 0
@@ -19,9 +20,22 @@ texture_region_size = Vector2i(256, 256)
 6:0/0 = 0
 6:0/0/texture_origin = Vector2i(120, 0)
 
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_2dsdr"]
+texture = ExtResource("2_35siy")
+texture_region_size = Vector2i(256, 256)
+0:1/0 = 0
+0:1/0/y_sort_origin = 22
+1:1/0 = 0
+1:1/0/y_sort_origin = 22
+2:1/0 = 0
+2:1/0/y_sort_origin = 22
+3:1/0 = 0
+3:1/0/y_sort_origin = 22
+
 [resource]
 tile_shape = 3
 tile_layout = 5
 tile_offset_axis = 1
 tile_size = Vector2i(256, 127)
 sources/2 = SubResource("TileSetAtlasSource_35siy")
+sources/5 = SubResource("TileSetAtlasSource_2dsdr")

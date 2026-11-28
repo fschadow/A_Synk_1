@@ -227,6 +227,14 @@ func request_tribe(type: String, village_id: String, extra := {}) -> bool:
 	return _request([GameRules.make_tribe_move(state, objects, type, village_id, extra)])
 
 
+## Lager: amount > 0 einlagern, < 0 holen.
+func request_store(item: String, amount: int) -> bool:
+	if not _may_act():
+		return false
+	return _request([{"type": GameRules.TYPE_STORE, "player": state.current_player, "round": state.round_number,
+		"item": item, "amount": amount}])
+
+
 func request_dismiss() -> bool:
 	if not _may_act():
 		return false

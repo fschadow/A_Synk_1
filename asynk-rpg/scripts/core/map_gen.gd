@@ -74,6 +74,7 @@ static func generate(settings: Dictionary) -> Dictionary:
 
 	var cells: Array[Vector2i] = []
 	var height := {}
+	var latitude := {}  # -1 (Norden) .. 1 (Sueden), fuer das Klima
 	for u in n:
 		for r in n:
 			var v := 2 * r + (u % 2)
@@ -83,6 +84,7 @@ static func generate(settings: Dictionary) -> Dictionary:
 			cells.append(c)
 			var nx := (u / float(n - 1)) * 2.0 - 1.0
 			var ny := (r / float(n - 1)) * 2.0 - 1.0
+			latitude[c] = ny
 			var p := cell_pos(c)
 			var e := noise.get_noise_2d(p.x, p.y) + detail.get_noise_2d(p.x, p.y) * 0.12
 			var d := sqrt(nx * nx + ny * ny)
@@ -122,9 +124,12 @@ static func generate(settings: Dictionary) -> Dictionary:
 		if types[c] == Terrain.GRASS and _count_kind(types, c, Terrain.GRASS) >= 5:
 			types[c] = Terrain.POND
 
+	# Biome: Hoehe (Huegel, Gebirge), Klima (Tundra, Wueste), Feuchte (Sumpf, Wald)
+	_apply_biomes(cells, types, height, latitude, forest, seed_value, n, preset)
+
 	# Fluesse: von hohen Stellen bergab bis zum Wasser
 	var flow := {}
-	var land := cells.filter(func(c): return types[c] == Terrain.GRASS and height[c] > 0.3)
+	var land := cells.filter(func(c): return not Terrain.is_water(types[c]) and types[c] != Terrain.BEACH and height[c] > 0.3)
 	var rivers := maxi(1, n / 12)
 	for i in rivers:
 		if land.is_empty():
@@ -138,12 +143,59 @@ static func generate(settings: Dictionary) -> Dictionary:
 	# Mehr Staemme auf grossen Karten (dann mehrere pro Tierart).
 	var village_count := clampi(n * n / 400, 4, 24)
 	objects.merge(Villages.place(cells,
-		func(c): return types[c] == Terrain.GRASS and _count_kind(types, c, Terrain.GRASS) >= 4,
+		func(c): return types[c] in [Terrain.GRASS, Terrain.HILLS, Terrain.TUNDRA, Terrain.DESERT] \
+			and _count_land(types, c) >= 4,
 		func(c): return not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_LEFT)) \
 			and not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_RIGHT)) \
 			and not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_TERRAIN)),
 		start_cell, village_count, rng))
 	return {"types": types, "flow": flow, "objects": objects, "start": start_cell}
+
+
+## Wiesen je nach Hoehe, Klima und Feuchte in andere Landarten umwandeln.
+static func _apply_biomes(cells: Array, types: Dictionary, height: Dictionary, latitude: Dictionary,
+		forest: FastNoiseLite, seed_value: int, n: int, preset: String) -> void:
+	var climate := FastNoiseLite.new()
+	climate.seed = seed_value + 404
+	climate.frequency = 2.0 / float(n)
+	var wet := FastNoiseLite.new()
+	wet.seed = seed_value + 505
+	wet.frequency = 3.0 / float(n)
+	var hills_h := 0.6 if preset == PRESET_INLAND else 0.46
+	var mountain_h := 0.68 if preset == PRESET_INLAND else 0.62
+	for c in cells:
+		if types[c] != Terrain.GRASS:
+			continue
+		var h: float = height[c]
+		if h > mountain_h:
+			types[c] = Terrain.MOUNTAIN
+			continue
+		if h > hills_h:
+			types[c] = Terrain.HILLS
+			continue
+		var p := cell_pos(c)
+		var temp: float = 1.0 - absf(latitude[c]) * 1.15 + climate.get_noise_2d(p.x, p.y) * 0.35
+		var moist := wet.get_noise_2d(p.x, p.y)
+		if temp < 0.18:
+			types[c] = Terrain.TUNDRA
+		elif temp > 0.8 and moist < 0.0:
+			types[c] = Terrain.DESERT
+		elif moist > 0.3 and h < 0.3:
+			types[c] = Terrain.SWAMP
+		else:
+			var wood := forest.get_noise_2d(p.x, p.y)
+			if wood > 0.42:
+				types[c] = Terrain.DENSE_FOREST
+			elif wood > 0.15:
+				types[c] = Terrain.FOREST
+
+
+static func _count_land(types: Dictionary, c: Vector2i) -> int:
+	var k := 0
+	for nb in _neighbors(types, c):
+		if not Terrain.is_water(types[nb]):
+			k += 1
+	return k
 
 
 static func _classify(e: float) -> String:
@@ -209,7 +261,7 @@ static func _carve_river(start: Vector2i, types: Dictionary, height: Dictionary,
 			break
 		visited[best] = true
 		var t: String = types[best]
-		if t != Terrain.GRASS and t != Terrain.BEACH and t != Terrain.RIVER:
+		if Terrain.is_water(t) and t != Terrain.RIVER:
 			flow[cur] = best  # muendet in Meer/See/Teich
 			break
 		path.append(best)
@@ -222,7 +274,7 @@ static func _carve_river(start: Vector2i, types: Dictionary, height: Dictionary,
 			flow.erase(c)
 		return
 	for c in path:
-		if types[c] == Terrain.GRASS or types[c] == Terrain.BEACH:
+		if not Terrain.is_water(types[c]):
 			types[c] = Terrain.RIVER
 	# Endet der Fluss im Nichts (Senke), entsteht dort ein Teich.
 	var last: Vector2i = path[-1]
@@ -232,25 +284,64 @@ static func _carve_river(start: Vector2i, types: Dictionary, height: Dictionary,
 
 static func _place_objects(cells: Array, types: Dictionary, rng: RandomNumberGenerator, forest: FastNoiseLite) -> Dictionary:
 	var objects := {}
+	var L := WorldObjects.SLOT_LEFT
+	var R := WorldObjects.SLOT_RIGHT
 	for c in cells:
 		var t: String = types[c]
-		if t == Terrain.GRASS:
-			var p := cell_pos(c)
-			var wood := forest.get_noise_2d(p.x, p.y)
-			var tree_chance := 0.6 if wood > 0.25 else 0.1
-			if rng.randf() < tree_chance:
-				objects[WorldObjects.make_id(c, WorldObjects.SLOT_LEFT)] = ResourceConfig.TREE_KINDS[rng.randi() % 4]
-			if rng.randf() < 0.06:
-				objects[WorldObjects.make_id(c, WorldObjects.SLOT_RIGHT)] = ResourceConfig.KIND_STONE
-			elif rng.randf() < 0.02 and not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_LEFT)):
-				objects[WorldObjects.make_id(c, WorldObjects.SLOT_TERRAIN)] = ResourceConfig.KIND_PUDDLE
-		elif t == Terrain.BEACH and rng.randf() < 0.05:
-			objects[WorldObjects.make_id(c, WorldObjects.SLOT_RIGHT)] = ResourceConfig.KIND_STONE
-		elif Terrain.is_water(t):
+		var tree: String = ResourceConfig.TREE_KINDS[rng.randi() % 4]
+		match t:
+			Terrain.GRASS:
+				if rng.randf() < 0.1:
+					objects[WorldObjects.make_id(c, L)] = tree
+				elif rng.randf() < 0.03:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_REEDS
+				if rng.randf() < 0.06:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+				elif rng.randf() < 0.02 and not objects.has(WorldObjects.make_id(c, L)):
+					objects[WorldObjects.make_id(c, WorldObjects.SLOT_TERRAIN)] = ResourceConfig.KIND_PUDDLE
+			Terrain.FOREST:
+				if rng.randf() < 0.85:
+					objects[WorldObjects.make_id(c, L)] = tree
+				if rng.randf() < 0.12:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_HERBS
+			Terrain.DENSE_FOREST:
+				if rng.randf() < 0.95:
+					objects[WorldObjects.make_id(c, L)] = tree
+				if rng.randf() < 0.8:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.TREE_KINDS[rng.randi() % 4]
+			Terrain.HILLS:
+				if rng.randf() < 0.3:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+				if rng.randf() < 0.15:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_ORE
+			Terrain.MOUNTAIN:
+				if rng.randf() < 0.3:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_ORE
+				if rng.randf() < 0.07:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_CRYSTAL
+			Terrain.SWAMP:
+				if rng.randf() < 0.4:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_REEDS
+				if rng.randf() < 0.2:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_HERBS
+			Terrain.DESERT:
+				if rng.randf() < 0.06:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+				if rng.randf() < 0.02:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_CRYSTAL
+			Terrain.TUNDRA:
+				if rng.randf() < 0.12:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+				if rng.randf() < 0.06:
+					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_HERBS
+			Terrain.BEACH:
+				if rng.randf() < 0.05:
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+		if Terrain.is_water(t):
 			# Fischgrund nur dort, wo man vom Land/Ufer hinkommt.
 			for nb in _neighbors(types, c):
 				var nt: String = types[nb]
-				if nt == Terrain.GRASS or nt == Terrain.BEACH or nt == Terrain.FLAT or nt == Terrain.RIVER:
+				if not Terrain.is_water(nt) or nt == Terrain.FLAT or nt == Terrain.RIVER:
 					objects[WorldObjects.make_id(c, WorldObjects.SLOT_WATER)] = t
 					break
 	return objects
@@ -261,7 +352,7 @@ static func _start_cell(types: Dictionary) -> Vector2i:
 	var walk := {}
 	for c in types:
 		var t: String = types[c]
-		walk[c] = "land" if t == Terrain.GRASS or t == Terrain.BEACH or t == Terrain.FLAT or t == Terrain.RIVER else "x"
+		walk[c] = "land" if not Terrain.is_water(t) or t == Terrain.FLAT or t == Terrain.RIVER else "x"
 	var biggest: Array = []
 	for comp in _components(walk, "land"):
 		if comp.size() > biggest.size():

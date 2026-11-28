@@ -24,6 +24,7 @@ func _init() -> void:
 	test_hex_coord()
 	test_attributes()
 	test_diplomacy()
+	test_land_and_forest()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -416,7 +417,7 @@ func test_villages() -> void:
 	for id in gen["objects"]:
 		if Villages.is_village(gen["objects"][id]):
 			villages += 1
-			check(gen["types"][WorldObjects.id_cell(id)] == Terrain.GRASS, "Dorf steht auf Wiese")
+			check(not Terrain.is_water(gen["types"][WorldObjects.id_cell(id)]), "Dorf steht auf festem Land")
 	check(villages >= 2, "Generierte Karte hat Doerfer (%d)" % villages)
 
 
@@ -529,3 +530,65 @@ func test_diplomacy() -> void:
 	check(f.is_explored(0, Vector2i(3, 4)) and not f.is_explored(0, Vector2i(30, 30)), "Start aufgedeckt, Fernes nicht")
 	GameRules.apply(f, GameRules.make_move_to(f, m, Vector2i(5, 5)))
 	check(f.is_explored(0, Vector2i(5, 5) + Vector2i(1, 1) * f.sight_range(0)), "Laufen deckt Sichtweite auf")
+
+
+## Kleine Karte mit Wald (Spalte x=1..2), Huegel, Gebirge.
+func land_map() -> HexMap:
+	var types := {}
+	for x in 6:
+		for y in 6:
+			types[Vector2i(x, y)] = Terrain.GRASS
+	types[Vector2i(1, 1)] = Terrain.FOREST
+	types[Vector2i(2, 1)] = Terrain.FOREST
+	types[Vector2i(4, 4)] = Terrain.MOUNTAIN
+	types[Vector2i(3, 4)] = Terrain.HILLS
+	return HexMap.from_types(types)
+
+
+func test_land_and_forest() -> void:
+	check(Terrain.move_cost(Terrain.FOREST, 0, 0) == 2 and Terrain.move_cost(Terrain.DENSE_FOREST, 0, 0) == 3, "Wald 2, dichter Wald 3")
+	check(Terrain.move_cost(Terrain.MOUNTAIN, 1, 0) == 3 and Terrain.move_cost(Terrain.HILLS, 1, 0) == 2, "Gebirge 3, Huegel 2")
+	check(Terrain.move_cost(Terrain.SWAMP, Terrain.WINTER, 1) == 1, "Gefrorener Sumpf: 1")
+	var m := land_map()
+	var o := WorldObjects.from_dict({"1,1,L": "tree_apple", "2,1,L": "tree_blossom", "4,4,R": "ore",
+		"4,4,L": "crystal", "0,4,L": "herbs", "0,5,L": "reeds", "5,0,L": "tree_bare"})
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 4), Vector2i(5, 5)], 0, "t", {"season_length": 10})
+	check(run_action(s, m, o, Vector2i(0, 4), ResourceConfig.ACT_COLLECT) == "", "Kraeuter sammeln")
+	check(s.current()["inv"]["kraeuter"] == 1 and s.current()["inv"]["aeste"] == 0, "Kraeuter geben nur Kraeuter")
+	var s2 := GameState.new_game(["A", "B"], [Vector2i(4, 4), Vector2i(5, 5)], 0, "t", {"season_length": 10})
+	var ore_move := GameRules.make_action_at(s2, m, o, Vector2i(4, 4), ResourceConfig.ACT_MINE)
+	for mv in ore_move.get("moves", []):
+		GameRules.apply(s2, mv)
+	check(s2.current()["inv"]["erz"] == 1 or s2.current()["inv"]["selten"] == 1, "Im Gebirge: Erz oder Seltenes")
+	# Wald waechst nach, solange noch ein Baum steht
+	var f := GameState.new_game(["A", "B"], [Vector2i(1, 1), Vector2i(5, 5)], 0, "t", {"season_length": 10})
+	var plan := GameRules.make_action_at(f, m, o, Vector2i(1, 1), ResourceConfig.ACT_FELL)
+	check(not plan.has("error") and plan["moves"][-1]["regrow"] == true, "Waldbaum mit Nachbar waechst nach")
+	for mv in plan["moves"]:
+		GameRules.apply(f, mv)
+	check(f.is_gone("1,1,L"), "Gefaellt")
+	f.players[0]["pos"] = Vector2i(2, 1)
+	f.players[0]["steps_left"] = 4
+	var last := GameRules.make_action_at(f, m, o, Vector2i(2, 1), ResourceConfig.ACT_FELL)
+	check(not last.has("error") and last["moves"][-1]["regrow"] == false, "Letzter Baum des Waldes: waechst nicht nach (Warnung)")
+	for mv in last["moves"]:
+		GameRules.apply(f, mv)
+	f.round_number += ResourceConfig.FOREST_REGROW_ROUNDS
+	check(not f.is_gone("1,1,L") and f.resource_amount("1,1,L", "tree_apple") == ResourceConfig.STOCK["tree_apple"], "Erster Baum ist nachgewachsen")
+	check(f.is_gone("2,1,L"), "Letzter Baum bleibt weg")
+	check(GameState.from_json(f.to_json()).is_gone("2,1,L"), "Nachwachsen ueberlebt JSON")
+	var single := GameState.new_game(["A", "B"], [Vector2i(5, 0), Vector2i(5, 5)], 0, "t", {"season_length": 10})
+	var lone := GameRules.make_action_at(single, m, o, Vector2i(5, 0), ResourceConfig.ACT_FELL)
+	check(lone["moves"][-1]["regrow"] == false, "Einzelbaum auf der Wiese waechst nie nach")
+	# Lager am Startfeld
+	var l := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	l.players[0]["inv"]["holz"] = 5
+	var put := {"type": GameRules.TYPE_STORE, "player": 0, "round": 1, "item": "holz", "amount": 4}
+	check(GameRules.validate(l, m, put, o) == "", "Einlagern im Lager")
+	GameRules.apply(l, put)
+	check(l.players[0]["inv"]["holz"] == 1 and l.players[0]["store"]["holz"] == 4, "4 Holz im Lager")
+	var take := {"type": GameRules.TYPE_STORE, "player": 0, "round": 1, "item": "holz", "amount": -5}
+	check(GameRules.validate(l, m, take, o) != "", "Mehr auslagern als da ist: nein")
+	l.players[0]["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(l, m, put, o) != "", "Nur im eigenen Lager")
+	check(GameState.from_json(l.to_json()).players[0]["store"]["holz"] == 4, "Lager ueberlebt JSON")

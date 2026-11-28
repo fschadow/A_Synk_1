@@ -41,6 +41,14 @@ const KIND_TREE_AUTUMN := "tree_autumn"
 const KIND_TREE_BARE := "tree_bare"
 const KIND_STONE := "stone"
 const KIND_PUDDLE := "puddle"
+const KIND_ORE := "ore"          # Erzader (Huegel/Gebirge): Abbauen -> Erz
+const KIND_CRYSTAL := "crystal"  # Kristall (Gebirge, selten): Abbauen -> Seltenes
+const KIND_HERBS := "herbs"      # Kraeuter (Wald/Sumpf/Tundra): Sammeln -> Kraeuter
+const KIND_REEDS := "reeds"      # Schilf (Sumpf/Wiese): Sammeln -> Fasern
+## Was "Sammeln"/"Abbauen" an Natur-Objekten bringt.
+const NATURE_YIELD := {KIND_ORE: ERZ, KIND_CRYSTAL: SELTEN, KIND_HERBS: KRAEUTER, KIND_REEDS: FASERN}
+## Gefaellte Waldbaeume wachsen nach so vielen Runden nach (wenn der Wald bleibt).
+const FOREST_REGROW_ROUNDS := 8
 
 ## Atlas-Koordinaten in Tiles-Objeckte_O-R.png (Ebenen O-L und O-R) -> Objektart.
 const OBJECT_ATLAS := {
@@ -70,6 +78,10 @@ const STOCK := {
 	KIND_TREE_BARE: 3,
 	KIND_STONE: 3,
 	KIND_PUDDLE: 1,  # Pfuetzen geben nur wenig Fisch
+	KIND_ORE: 3,
+	KIND_CRYSTAL: 1,
+	KIND_HERBS: 2,
+	KIND_REEDS: 3,
 }
 
 ## Holz beim Faellen eines Baums.
@@ -84,6 +96,10 @@ const REGROWS := {
 	KIND_TREE_BARE: true,
 	KIND_STONE: false,
 	KIND_PUDDLE: true,
+	KIND_ORE: false,
+	KIND_CRYSTAL: false,
+	KIND_HERBS: true,
+	KIND_REEDS: true,
 }
 
 
@@ -110,10 +126,12 @@ static func is_tree(kind: String) -> bool:
 ## Passt diese Faehigkeit zu dieser Objektart?
 static func action_fits(action: String, kind: String) -> bool:
 	match action:
-		ACT_COLLECT, ACT_FELL:
+		ACT_COLLECT:
+			return TREE_KINDS.has(kind) or kind == KIND_HERBS or kind == KIND_REEDS
+		ACT_FELL:
 			return TREE_KINDS.has(kind)
 		ACT_MINE:
-			return kind == KIND_STONE
+			return kind == KIND_STONE or kind == KIND_ORE or kind == KIND_CRYSTAL
 		ACT_FISH:
 			return kind == KIND_PUDDLE or Terrain.is_water(kind)
 	return false
@@ -124,6 +142,8 @@ static func action_fits(action: String, kind: String) -> bool:
 static func yields(action: String, kind: String, season := -1) -> Dictionary:
 	match action:
 		ACT_COLLECT:
+			if NATURE_YIELD.has(kind):
+				return {NATURE_YIELD[kind]: 1}
 			var y := {AESTE: 1}
 			var extra: String = SEASON_EXTRA[season] if season >= 0 else COLLECT_EXTRA.get(kind, "")
 			if extra != "":
@@ -132,7 +152,7 @@ static func yields(action: String, kind: String, season := -1) -> Dictionary:
 		ACT_FELL:
 			return {HOLZ: FELL_WOOD}
 		ACT_MINE:
-			return {STEIN: 1}
+			return {NATURE_YIELD.get(kind, STEIN): 1}
 		ACT_FISH:
 			return {FISCH: 1}
 	return {}

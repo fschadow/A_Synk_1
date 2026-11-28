@@ -15,6 +15,8 @@ var _cam_tween: Tween
 var _village_dialog: VillageDialog
 var village_view: VillageView
 var fog: FogView
+var camp_view: CampView
+var _store_dialog: StoreDialog
 
 
 func _ready() -> void:
@@ -30,6 +32,12 @@ func _ready() -> void:
 	_fell_dialog.cancel_button_text = "Abbrechen"
 	_fell_dialog.confirmed.connect(func(): Session.request_action(_pending_fell, ResourceConfig.ACT_FELL))
 	$CanvasLayer.add_child(_fell_dialog)
+	camp_view = CampView.new()
+	camp_view.name = "CampView"
+	add_child(camp_view)
+	_store_dialog = StoreDialog.new()
+	_store_dialog.name = "StoreDialog"
+	$CanvasLayer.add_child(_store_dialog)
 	fog = FogView.new()
 	fog.name = "FogView"
 	add_child(fog)
@@ -47,7 +55,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible:
+	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()
@@ -71,6 +79,11 @@ func _on_tap(screen_pos: Vector2) -> void:
 			_village_dialog.open(id)
 			return
 	var action: String = Glob.action_for(Glob.CurStatus)
+	# Mit "Laufen" im eigenen Lager stehend aufs Lager tippen: Lager oeffnen.
+	var me := Session.state.current()
+	if action == ResourceConfig.ACT_WALK and cell == me["camp"] and me["pos"] == me["camp"] 			and Net.controls(Session.state.current_player):
+		_store_dialog.open()
+		return
 	if action == ResourceConfig.ACT_FELL:
 		# Erst pruefen, ob Faellen ueberhaupt ginge, dann nachfragen.
 		var plan := GameRules.make_action_at(Session.state, Session.map, Session.objects, cell, action)
@@ -78,9 +91,24 @@ func _on_tap(screen_pos: Vector2) -> void:
 			Session.move_rejected.emit(plan["error"])
 			return
 		_pending_fell = cell
+		_fell_dialog.dialog_text = _fell_warning(cell, plan["moves"][-1])
 		_fell_dialog.popup_centered()
 		return
 	Session.request_action(cell, action)
+
+
+## Warnung vor dem Faellen: Einzelbaum, Waldbaum (waechst nach) oder letzter Baum des Waldes.
+func _fell_warning(cell: Vector2i, harvest: Dictionary) -> String:
+	if not Terrain.FOREST_KINDS.has(Session.map.kind_at(cell)):
+		return "Der Baum ist danach für immer weg.
+Trotzdem fällen?"
+	if harvest.get("regrow", false):
+		return "Im Wald wächst der Baum in %d Runden nach,
+solange der Wald nicht ganz abgeholzt ist.
+Fällen?" % ResourceConfig.FOREST_REGROW_ROUNDS
+	return "Achtung: Das ist der letzte Baum dieses Waldstücks!
+Danach wächst hier kein Wald mehr nach.
+Trotzdem fällen?"
 
 
 func _any_unit_moving() -> bool:

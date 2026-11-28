@@ -13,6 +13,10 @@ signal painted(state: GameState)
 const GROUND_SOURCE := 1
 const WATER_SOURCE := 10
 const RIVER_SOURCE := 11
+const LAND_SOURCE := 12
+## Natur-Objekte (Objekte-Natur.png) in den Objekt-Ebenen: Zeile 0 links, 1 rechts.
+const NATURE_SOURCE := 5
+const NATURE_COL := {"ore": 0, "crystal": 1, "herbs": 2, "reeds": 3}
 const OBJECT_SOURCE_LEFT := 0
 const OBJECT_SOURCE_RIGHT := 2
 
@@ -56,11 +60,11 @@ func _refresh(state: GameState) -> void:
 	if not _generated and season < 0:
 		return  # Gemalte Karte ohne Jahreszeiten: so lassen, wie sie ist.
 	var key := [season, winter if season == Terrain.WINTER else -1]
-	if key == _painted_for:
-		return
-	_painted_for = key
 	var show_season := season if season >= 0 else Terrain.SUMMER
-	_paint_terrain(state, show_season, winter)
+	if key != _painted_for:
+		_painted_for = key
+		_paint_terrain(state, show_season, winter)
+	# Objekte jede Runde: nachgewachsene Waldbaeume wieder zeigen.
 	_paint_objects(state, show_season, season >= 0)
 	painted.emit(state)
 
@@ -93,6 +97,10 @@ func _paint_terrain(state: GameState, season: int, winter: int) -> void:
 				var row := Terrain.WATER_ROWS.find(kind)
 				if row >= 0:
 					layer.set_cell(c, WATER_SOURCE, Vector2i(col, row))
+				else:
+					row = Terrain.LAND_ROWS.find(kind)
+					if row >= 0:
+						layer.set_cell(c, LAND_SOURCE, Vector2i(col, row))
 
 
 func _ground(c: Vector2i, season: int) -> Vector2i:
@@ -115,7 +123,12 @@ func _paint_objects(state: GameState, season: int, seasonal: bool) -> void:
 			layer.erase_cell(cell)
 			continue
 		var kind := objects.kind(id)
+		if NATURE_COL.has(kind):
+			layer.set_cell(cell, NATURE_SOURCE, Vector2i(NATURE_COL[kind], 0 if slot == WorldObjects.SLOT_LEFT else 1))
+			continue
 		var coords: Vector2i = STONE
 		if ResourceConfig.is_tree(kind):
 			coords = TREE[season] if seasonal else ResourceConfig.OBJECT_ATLAS.find_key(kind)
+		if layer.get_cell_source_id(cell) == source and layer.get_cell_atlas_coords(cell) == coords:
+			continue  # unveraendert (z. B. blass gezeigt) lassen
 		layer.set_cell(cell, source, coords)

@@ -17,7 +17,8 @@ var round_number: int = 1
 var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
 ##                 "inv": {item: int}, "quests": [id], "char": Charakter (Attributes),
-##                 "companion": {"species", "village"} oder {}}
+##                 "companion": {"species", "village"} oder {},
+##                 "camp": Vector2i (Lager, am Startfeld), "store": {item: int} (Lagerbestand)}
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
 var history: Array[Dictionary] = []
@@ -64,6 +65,8 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"quests": [],
 		"char": Attributes.normalize_char(character),
 		"companion": {},
+		"camp": pos,
+		"store": ResourceConfig.empty_inventory(),
 	}
 
 
@@ -116,6 +119,9 @@ func resource_amount(id: String, kind: String) -> int:
 		return full
 	var r: Dictionary = resources[id]
 	if r["gone"]:
+		# Waldbaum, der nachwaechst: nach FOREST_REGROW_ROUNDS wieder voll da.
+		if r.get("regrow", false) and round_number - int(r["since"]) >= ResourceConfig.FOREST_REGROW_ROUNDS:
+			return full
 		return 0
 	var amount: int = r["amount"]
 	if ResourceConfig.regrows(kind):
@@ -138,7 +144,10 @@ func winter_level() -> int:
 
 
 func is_gone(id: String) -> bool:
-	return resources.has(id) and resources[id]["gone"]
+	if not resources.has(id) or not resources[id]["gone"]:
+		return false
+	var r: Dictionary = resources[id]
+	return not (r.get("regrow", false) and round_number - int(r["since"]) >= ResourceConfig.FOREST_REGROW_ROUNDS)
 
 
 func duplicate_state() -> GameState:
@@ -157,6 +166,8 @@ func to_dict() -> Dictionary:
 			"quests": p.get("quests", []).duplicate(),
 			"char": p["char"].duplicate(true),
 			"companion": p.get("companion", {}).duplicate(),
+			"camp": [p["camp"].x, p["camp"].y],
+			"store": p["store"].duplicate(),
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -192,6 +203,8 @@ static func from_dict(d: Dictionary) -> GameState:
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"char": Attributes.normalize_char(p.get("char", {})),
 			"companion": p.get("companion", {}) if p.get("companion", {}) is Dictionary else {},
+			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
+			"store": _read_inventory(p.get("store", {})),
 		})
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
@@ -200,6 +213,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"amount": int(r.get("amount", 0)),
 			"since": int(r.get("since", 1)),
 			"gone": bool(r.get("gone", false)),
+			"regrow": bool(r.get("regrow", false)),
 		}
 	s.villages = _dict(d.get("villages", {}))
 	s.relations = _int_values(d.get("relations", {}))
