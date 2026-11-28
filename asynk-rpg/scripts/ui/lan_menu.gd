@@ -80,17 +80,28 @@ func _build() -> void:
 	MenuStyle.label(_find_page, "Dein Name", 18, true)
 	_name_edit = MenuStyle.line_edit(_find_page, "Name", str(Net.load_setting("name", "Spieler")))
 	_name_edit.max_length = 20
-	MenuStyle.button(_find_page, "Spiel eröffnen", _on_host)
-	MenuStyle.label(_find_page, "Offene Spiele im WLAN", 18, true)
+	var web := Net.is_web()
+	if web:
+		# Browser: dem Spiel des Rechners beitreten, von dem die Seite kommt.
+		MenuStyle.button(_find_page, "Spiel beitreten", func(): _join(_ip_edit.text))
+		MenuStyle.label(_find_page, "Im Browser kann man beitreten, aber kein Spiel eröffnen.", 16, true)
+		MenuStyle.label(_find_page, "Adresse des Hosts", 18, true)
+	else:
+		MenuStyle.button(_find_page, "Spiel eröffnen", _on_host)
+	var found_title := MenuStyle.label(_find_page, "Offene Spiele im WLAN", 18, true)
 	_found_box = VBoxContainer.new()
 	_found_box.add_theme_constant_override("separation", 8)
 	_find_page.add_child(_found_box)
 	_found_empty = MenuStyle.label(_find_page, "Suche läuft …", 18, true)
-	MenuStyle.label(_find_page, "Oder IP-Adresse des Hosts", 18, true)
+	var ip_title := MenuStyle.label(_find_page, "Oder IP-Adresse des Hosts", 18, true)
+	found_title.visible = not web
+	_found_box.visible = not web
+	ip_title.visible = not web
 	var ip_row := HBoxContainer.new()
 	ip_row.add_theme_constant_override("separation", 8)
 	_find_page.add_child(ip_row)
-	_ip_edit = MenuStyle.line_edit(ip_row, "z. B. 192.168.1.20", str(Net.load_setting("last_ip", "")))
+	var default_ip := Net.web_origin_host() if web else str(Net.load_setting("last_ip", ""))
+	_ip_edit = MenuStyle.line_edit(ip_row, "z. B. 192.168.1.20", default_ip)
 	_ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ip_edit.text_submitted.connect(func(_t): _join(_ip_edit.text))
 	MenuStyle.button(ip_row, "Verbinden", func(): _join(_ip_edit.text), 140, 20)
@@ -258,7 +269,8 @@ func _save_row(entry: Dictionary) -> Control:
 	box.add_child(row)
 	var id: String = entry["id"]
 	MenuStyle.button(row, "Spielen", func(): _load_status.text = Net.load_local(id), 120, 18)
-	MenuStyle.button(row, "Im LAN hosten", func(): _host_saved(id), 170, 18)
+	if not Net.is_web():
+		MenuStyle.button(row, "Im LAN hosten", func(): _host_saved(id), 170, 18)
 	MenuStyle.button(row, "Löschen", func(): _confirm_delete(id, entry["title"]), 110, 18)
 	return box
 
@@ -275,7 +287,7 @@ func _refresh_found() -> void:
 		var text := "%s  ·  %d Spieler%s" % [info.get("host", "?"), int(info.get("players", 0)),
 			"  ·  läuft" if info.get("running", false) else ""]
 		MenuStyle.button(_found_box, text, func(): _join(ip), 360, 22)
-	_found_empty.visible = list.is_empty()
+	_found_empty.visible = list.is_empty() and not Net.is_web()
 
 
 func _refresh_lobby() -> void:
@@ -340,8 +352,12 @@ func _set_map(key: String, value: Variant) -> void:
 
 func _ip_hint() -> String:
 	var ips := LanDiscovery.local_ipv4()
-	return "Andere Geräte im selben WLAN finden das Spiel automatisch oder verbinden sich mit: %s" % (
+	var text := "Andere Geräte im selben WLAN finden das Spiel automatisch oder verbinden sich mit: %s" % (
 		", ".join(ips) if not ips.is_empty() else "(keine LAN-Adresse gefunden)")
+	var urls := Net.web_urls()
+	if not urls.is_empty():
+		text += "\nIm Browser spielen: %s" % urls[0]
+	return text
 
 
 func _player_row(i: int, p: Dictionary) -> Control:

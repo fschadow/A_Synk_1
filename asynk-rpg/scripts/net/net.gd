@@ -18,6 +18,13 @@ extends Node
 ## device = Geraet, das den Spieler gerade steuert; orig = Geraet, dem der
 ## Spieler urspruenglich gehoert (hat Vorrang, wenn es wiederkommt).
 ## Ein Geraet kann mehrere Spieler steuern (Hotseat), KI-Spieler haben peer 0.
+##
+## Verbindung: verschluesselter WebSocket (wss://<host>:PORT, selbst signiertes
+## Zertifikat), damit Apps UND Browser mitspielen
+## koennen. Ein Host auf dem PC liefert ausserdem die Browser-Version aus
+## (WebServer, https://<host>:WEB_PORT). Browser verlangen fuer Godot-Seiten
+## HTTPS; das Zertifikat muss man im Browser einmal bestaetigen. Die Browser-Version tritt dem Spiel
+## des Rechners bei, von dem sie geladen wurde, und kann selbst nicht hosten.
 
 signal lobby_changed
 ## Text fuer das Menue ("Verbinde ...", Fehler).
@@ -32,6 +39,7 @@ enum Mode {OFF, LOCAL, HOST, CLIENT}
 
 const PORT := 47000
 const DISCOVERY_PORT := 47001
+const WEB_PORT := 8080
 const MAX_PLAYERS := 20
 const PROTOCOL := 2
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
@@ -42,6 +50,8 @@ const DEFAULT_SEASON_LENGTH := 10
 const SETTINGS := "user://settings.cfg"
 const DEVICE_FILE := "user://device_id.txt"
 const CONNECT_TIMEOUT := 8.0
+const TLS_KEY := "user://lan_tls.key"
+const TLS_CERT := "user://lan_tls.crt"
 
 var mode := Mode.OFF
 var lobby := {}
@@ -53,6 +63,7 @@ var last_error := ""
 var discovery: LanDiscovery
 var director: TurnDirector
 var session: GameSession
+var web_server := WebServer.new()
 
 ## Spielstand fuer den Wechsel in die Spielszene (vom Host bekommen bzw. geladen).
 var _start_state: GameState
@@ -81,7 +92,56 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 
+func _exit_tree() -> void:
+	web_server.stop()
+
+
 # ---------------------------------------------------------------- Abfragen
+
+## Laeuft das Spiel im Browser?
+static func is_web() -> bool:
+	return OS.has_feature("web")
+
+
+## Browser-Version: Rechner, von dem die Seite geladen wurde ("" sonst).
+static func web_origin_host() -> String:
+	if not is_web():
+		return ""
+	var host = JavaScriptBridge.eval("window.location.hostname", true)
+	return str(host) if host != null else ""
+
+
+## Adressen, unter denen Browser das Spiel oeffnen koennen ([] = kein Webserver).
+func web_urls() -> Array:
+	if not web_server.is_running():
+		return []
+	return LanDiscovery.local_ipv4().map(func(ip): return "https://%s:%d" % [ip, web_server.port])
+
+
+## TLS fuer Host (WebSocket + Webserver): selbst signiertes Zertifikat, wird
+## einmal erzeugt und gespeichert, damit Browser es nur einmal bestaetigen muessen.
+static func tls_server_options() -> TLSOptions:
+	var key := CryptoKey.new()
+	var cert := X509Certificate.new()
+	if key.load(TLS_KEY) != OK or cert.load(TLS_CERT) != OK:
+		var crypto := Crypto.new()
+		key = crypto.generate_rsa(2048)
+		cert = crypto.generate_self_signed_certificate(key, "CN=AsynkRPG LAN,O=AsynkRPG,C=DE",
+				"20250101000000", "20350101000000")
+		key.save(TLS_KEY)
+		cert.save(TLS_CERT)
+	return TLSOptions.server(key, cert)
+
+
+## Ordner mit der Browser-Version: neben der .exe ("web") oder beim
+## Entwickeln builds/web im Repo.
+static func web_folder() -> String:
+	for dir in [OS.get_executable_path().get_base_dir().path_join("web"),
+			ProjectSettings.globalize_path("res://").path_join("../builds/web").simplify_path()]:
+		if FileAccess.file_exists(dir.path_join("index.html")):
+			return dir
+	return ""
+
 
 ## Irgendein Spiel mit Lobby (lokal oder LAN).
 func is_active() -> bool:
@@ -269,10 +329,13 @@ func host_saved(save_id: String) -> String:
 func join(ip: String, player_name: String) -> String:
 	leave()
 	ip = ip.strip_edges()
-	if not ip.is_valid_ip_address():
-		return "„%s“ ist keine gültige IP-Adresse." % ip
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(ip, PORT) != OK:
+	if ip == "" or ip.contains(" ") or ip.contains("/"):
+		return "„%s“ ist keine gültige Adresse." % ip
+	var peer := WebSocketMultiplayerPeer.new()
+	# Browser pruefen das Zertifikat selbst (einmal bestaetigt), Apps nehmen
+	# das selbst signierte Zertifikat des Hosts ungeprueft an.
+	var tls: TLSOptions = null if is_web() else TLSOptions.client_unsafe()
+	if peer.create_client("wss://%s:%d" % [ip, PORT], tls) != OK:
 		return "Verbindung zu %s nicht möglich." % ip
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
@@ -290,6 +353,7 @@ func join(ip: String, player_name: String) -> String:
 func leave() -> void:
 	director.detach()
 	discovery.stop_host()
+	web_server.stop()
 	# Erst den Modus zuruecksetzen: beim Schliessen kommen noch
 	# "peer_disconnected"-Meldungen, auf die nicht mehr reagiert werden soll.
 	mode = Mode.OFF
@@ -541,12 +605,21 @@ func _normalize_lobby(raw: Dictionary) -> Dictionary:
 
 func _open_server() -> String:
 	leave()
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 32) != OK:
+	if is_web():
+		return "Im Browser kann man kein LAN-Spiel eröffnen – bitte auf PC oder Handy."
+	var tls := tls_server_options()
+	var peer := WebSocketMultiplayerPeer.new()
+	if peer.create_server(PORT, "*", tls) != OK:
 		return "Port %d ist belegt – läuft schon ein Spiel auf diesem Gerät?" % PORT
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
 	discovery.start_host(_announce_info)
+	# Browser-Version mit ausliefern, falls sie auf diesem Geraet liegt.
+	var folder := web_folder()
+	if folder != "":
+		var err := web_server.start(folder, WEB_PORT, tls)
+		if err != "":
+			push_warning(err)
 	return ""
 
 
@@ -821,8 +894,8 @@ func _req_sync() -> void:
 func _reject(peer: int, reason: String) -> void:
 	_rejected.rpc_id(peer, reason)
 	get_tree().create_timer(0.5).timeout.connect(func():
-		if is_host() and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
-			(multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(peer))
+		if is_host() and multiplayer.multiplayer_peer:
+			multiplayer.multiplayer_peer.disconnect_peer(peer))
 
 
 # ------------------------------------------------------- RPC: Host -> Clients
