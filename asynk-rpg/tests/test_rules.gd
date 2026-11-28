@@ -25,6 +25,7 @@ func _init() -> void:
 	test_attributes()
 	test_diplomacy()
 	test_land_and_forest()
+	test_weather()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -592,3 +593,31 @@ func test_land_and_forest() -> void:
 	l.players[0]["pos"] = Vector2i(1, 0)
 	check(GameRules.validate(l, m, put, o) != "", "Nur im eigenen Lager")
 	check(GameState.from_json(l.to_json()).players[0]["store"]["holz"] == 4, "Lager ueberlebt JSON")
+
+
+func test_weather() -> void:
+	check(Weather.for_round(5, 3, 10) == Weather.for_round(5, 3, 10), "Wetter aus dem Seed reproduzierbar")
+	check(Weather.for_round(5, 3, 10) == Weather.for_round(5, 4, 10), "Wetter haelt zwei Runden")
+	check(Weather.for_round(5, 3, 0) == "", "Ohne Jahreszeiten kein Wetter")
+	var winter_kinds := {}
+	for r in range(31, 41):
+		winter_kinds[Weather.for_round(7, r, 10)] = true
+	check(not winter_kinds.has(Weather.RAIN) and not winter_kinds.has(Weather.DROUGHT), "Im Winter kein Regen/keine Duerre")
+	check(Weather.move_extra(Weather.BLIZZARD, Terrain.MOUNTAIN) == 2 and Weather.move_extra(Weather.BLIZZARD, Terrain.GRASS) == 1,
+		"Schneesturm: Gebirge +2, Wiese +1")
+	check(Weather.move_extra(Weather.SNOW, Terrain.GRASS) == 0 and Weather.move_extra(Weather.SNOW, Terrain.FOREST) == 1,
+		"Schnee: Wiese normal, Wald +1")
+	check(Weather.move_extra(Weather.DROUGHT, Terrain.RIVER) == -1, "Duerre: Fluss leichter")
+	check(Weather.sight_mod(Weather.FOG) == -2, "Nebel: Sicht -2")
+	# Wirkung im Spielstand: Runde mit Nebel suchen, Sicht sinkt (mindestens 1)
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", {"season_length": 10, "map": {"seed": 3}})
+	var clear := -1
+	var foggy := -1
+	for r in range(1, 41):
+		s.round_number = r
+		if s.weather() == Weather.FOG and foggy < 0:
+			foggy = s.sight_range(0)
+		if s.weather() == Weather.SUN and clear < 0:
+			clear = s.sight_range(0)
+	check(foggy >= 1 and (clear < 0 or foggy <= clear), "Nebel verringert die Sicht (%d statt %d)" % [foggy, clear])
+	check(s.forecast() != "" , "Vorhersage gibt ein Wetter")

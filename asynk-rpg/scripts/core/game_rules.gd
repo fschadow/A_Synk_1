@@ -72,13 +72,18 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var season := state.season()
 	var winter := state.winter_level()
 	var river := int(Attributes.companion_ability(state.current().get("companion", {})).get("river_cost", 0))
+	var weather := state.weather()
 	return func(cell: Vector2i) -> int:
 		if not map.is_walkable(cell):
 			return 0
 		var kind := map.kind_at(cell)
 		var cost := Terrain.move_cost(kind, season, winter)
-		if river > 0 and kind == Terrain.RIVER and cost > 0:
-			cost = river  # Biber-Begleiter: Fluss kostet weniger
+		if cost <= 0:
+			return 0
+		if not Terrain.is_frozen(kind, season, winter):
+			cost = maxi(1, cost + Weather.move_extra(weather, kind))
+		if river > 0 and kind == Terrain.RIVER:
+			cost = mini(cost, river)  # Biber-Begleiter: Fluss kostet weniger
 		return cost
 
 
@@ -106,7 +111,8 @@ static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i,
 		return ""
 	for id in objects.ids_at(cell):
 		var kind := objects.kind(id)
-		if Terrain.is_water(kind) and not Terrain.can_fish(kind, state.season(), state.winter_level()):
+		if Terrain.is_water(kind) and (not Terrain.can_fish(kind, state.season(), state.winter_level())
+				or Weather.blocks_fishing(state.weather(), kind)):
 			continue
 		if ResourceConfig.action_fits(action, kind) and not state.is_gone(id) 				and (action == ResourceConfig.ACT_FELL or state.resource_amount(id, kind) > 0):
 			return id
@@ -377,6 +383,8 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 		return "Die Figur muss auf dem Feld stehen"
 	if Terrain.is_water(kind) and not Terrain.can_fish(kind, state.season(), state.winter_level()):
 		return "Zugefroren – hier kann man nicht fischen"
+	if Weather.blocks_fishing(state.weather(), kind):
+		return "Dürre – der Teich ist fast ausgetrocknet"
 	if action == ResourceConfig.ACT_FELL and bool(move.get("regrow", false)) != fell_regrows(state, map, objects, target):
 		return "Nachwachsen passt nicht zur Karte"
 	if me["steps_left"] < ResourceConfig.ACTION_STEP_COST:

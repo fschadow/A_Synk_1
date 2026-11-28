@@ -29,6 +29,8 @@ var _waiting_for := -1
 var _last_local := -1
 var _season_label: Label
 var _last_season := -2
+var _weather_label: Label
+var _last_weather := "-"
 
 
 func _ready() -> void:
@@ -75,6 +77,10 @@ func _build() -> void:
 	_season_label.visible = false
 	_season_label.modulate = Color(0.85, 0.95, 1.0)
 	box.add_child(_season_label)
+	_weather_label = Label.new()
+	_weather_label.visible = false
+	_weather_label.modulate = Color(0.85, 0.95, 1.0)
+	box.add_child(_weather_label)
 	_clock_label = Label.new()
 	_clock_label.visible = false
 	box.add_child(_clock_label)
@@ -196,6 +202,33 @@ func _refresh_season(state: GameState) -> void:
 	if _last_season != -2 and season != _last_season:
 		_show_hint(_season_message(season, state.winter_level()), 6.0)
 	_last_season = season
+	# Wetter (und Vorhersage mit Eulen-Begleiter)
+	var w := state.weather()
+	var text := "Wetter: %s" % Weather.NAMES.get(w, "?")
+	if Attributes.companion_ability(state.current().get("companion", {})).get("forecast", false):
+		text += " · bald: %s" % Weather.NAMES.get(state.forecast(), "?")
+	_weather_label.text = text
+	_weather_label.visible = true
+	if _last_weather != "-" and w != _last_weather and _last_season == season:
+		_show_hint(_weather_message(w), 4.0)
+	_last_weather = w
+
+
+static func _weather_message(w: String) -> String:
+	match w:
+		Weather.RAIN:
+			return "Es regnet – Sumpf und Flüsse sind mühsamer."
+		Weather.STORM:
+			return "Sturm! Hügel und Gebirge kosten mehr Schritte, die Sicht ist schlechter."
+		Weather.SNOW:
+			return "Es schneit – Wald, Hügel und Gebirge sind mühsamer."
+		Weather.BLIZZARD:
+			return "Schneesturm! Jedes Feld kostet mehr, das Gebirge kaum passierbar."
+		Weather.FOG:
+			return "Dichter Nebel – du siehst kaum etwas."
+		Weather.DROUGHT:
+			return "Dürre – Flüsse sind leicht zu durchqueren, Teiche trocknen aus."
+	return "Die Sonne scheint."
 
 
 static func _season_message(season: int, winter: int) -> String:

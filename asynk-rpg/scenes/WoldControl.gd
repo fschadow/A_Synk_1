@@ -16,6 +16,7 @@ var _village_dialog: VillageDialog
 var village_view: VillageView
 var fog: FogView
 var camp_view: CampView
+var weather_view: WeatherView
 var _store_dialog: StoreDialog
 
 
@@ -32,6 +33,10 @@ func _ready() -> void:
 	_fell_dialog.cancel_button_text = "Abbrechen"
 	_fell_dialog.confirmed.connect(func(): Session.request_action(_pending_fell, ResourceConfig.ACT_FELL))
 	$CanvasLayer.add_child(_fell_dialog)
+	weather_view = WeatherView.new()
+	weather_view.name = "WeatherView"
+	add_child(weather_view)
+	move_child(weather_view, 0)  # unter der Bedienoberflaeche
 	camp_view = CampView.new()
 	camp_view.name = "CampView"
 	add_child(camp_view)

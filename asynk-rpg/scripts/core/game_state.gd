@@ -96,7 +96,7 @@ func carry_limit(i: int) -> int:
 
 ## Sichtweite in Feldern (PER + INT, Raben-/Fuchs-/Eulen-Begleiter mehr).
 func sight_range(i: int) -> int:
-	return Attributes.sight_range(players[i]["char"], players[i].get("companion", {}))
+	return maxi(1, Attributes.sight_range(players[i]["char"], players[i].get("companion", {})) + Weather.sight_mod(weather()))
 
 
 func current() -> Dictionary:
@@ -136,6 +136,18 @@ func season() -> int:
 
 func year() -> int:
 	return Terrain.year_for(round_number, int(settings.get("season_length", 0)))
+
+
+## Wetter dieser Runde (Weather.*, "" ohne Jahreszeiten).
+func weather() -> String:
+	return Weather.for_round(int(settings.get("map", {}).get("seed", 0)), round_number,
+		int(settings.get("season_length", 0)))
+
+
+## Wetter des naechsten Abschnitts (Vorhersage, z. B. durch Eulen-Begleiter).
+func forecast() -> String:
+	var next := (int((round_number - 1) / Weather.SPELL_ROUNDS) + 1) * Weather.SPELL_ROUNDS + 1
+	return Weather.for_round(int(settings.get("map", {}).get("seed", 0)), next, int(settings.get("season_length", 0)))
 
 
 ## Haerte des aktuellen (bzw. naechsten) Winters: 0 mild, 1 normal, 2 hart.
