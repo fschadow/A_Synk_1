@@ -18,6 +18,10 @@ const COLORS: Array[Color] = [
 ## Vorlage fuer neue Figuren (die erste Figur der Szene).
 @export var template: Node2D
 
+## Fertige Figuren-Texturen je Aussehen (Tierart + Farben), damit nicht jede
+## Figur neu gezeichnet wird.
+static var _figure_cache := {}
+
 
 static func color_for(index: int) -> Color:
 	return COLORS[index % COLORS.size()]
@@ -45,6 +49,7 @@ func _on_game_started(state: GameState) -> void:
 	for i in state.players.size():
 		if existing.has(i):
 			existing[i].get_parent().visible = true
+			apply_look(existing[i].get_parent(), state.players[i].get("char", {}))
 			continue
 		var body: Node2D = template.duplicate()
 		body.unique_name_in_owner = false
@@ -53,4 +58,24 @@ func _on_game_started(state: GameState) -> void:
 		agent.player_index = i
 		agent.marker_color = color_for(i)
 		template.get_parent().add_child(body)
+		apply_look(body, state.players[i].get("char", {}))
 		agent._on_game_started(state)
+
+
+## Figur im Aussehen des Charakters (Tierart, Fell, Kleidung) zeigen.
+static func apply_look(body: Node2D, character: Dictionary) -> void:
+	var sprite := body.get_node_or_null("Sprite2D") as Sprite2D
+	if sprite == null or character.is_empty():
+		return
+	sprite.texture = figure_texture(character)
+	# Grafik 128x128, Fuesse bei y = 120: so stehen sie auf dem Ring.
+	sprite.offset = Vector2(0, -50)
+
+
+static func figure_texture(character: Dictionary) -> Texture2D:
+	var c := Attributes.normalize_char(character)
+	var key := "%s|%s|%s" % [c["species"], c["fur"], c["cloth"]]
+	if not _figure_cache.has(key):
+		var img := AnimalArt.new().figure(c["species"], AnimalArt.look_for_char(c))
+		_figure_cache[key] = ImageTexture.create_from_image(img)
+	return _figure_cache[key]

@@ -72,8 +72,9 @@ func _start() -> void:
 func new_game(names: Array = player_names) -> void:
 	var settings := new_game_settings()
 	_setup_map(settings)
+	var chars: Array = Net.player_chars() if Net.is_active() else []
 	state = GameState.new_game(names, pick_start_cells(names.size()), GameRules.STEPS_PER_TURN,
-		scene_file_path_or_name(), settings)
+		scene_file_path_or_name(), settings, chars)
 	_save()
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
@@ -130,7 +131,7 @@ func _add_standard_villages() -> void:
 	var placed := Villages.place(map.cells(),
 		func(c): return map.is_land(c) and map.neighbors(c).size() == 6,
 		func(c): return objects.ids_at(c).is_empty(),
-		start_cells[0], 4, rng)
+		start_cells[0], GameData.species_order().size(), rng)
 	for id in placed:
 		objects.set_kind(id, placed[id])
 

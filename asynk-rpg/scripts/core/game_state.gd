@@ -16,7 +16,8 @@ var round_number: int = 1
 ## Index in players, wer gerade am Zug ist.
 var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
-##                 "inv": {item: int}}  (siehe ResourceConfig.ITEMS)
+##                 "inv": {item: int}, "quests": [id], "char": Charakter (Attributes),
+##                 "companion": {"species", "village"} oder {}}
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
 var history: Array[Dictionary] = []
@@ -26,22 +27,47 @@ var history: Array[Dictionary] = []
 var resources: Dictionary = {}
 
 
-static func new_game(names: Array, start_cells: Array, steps_per_turn: int, p_map_id: String = "",
-		p_settings: Dictionary = {}) -> GameState:
+## steps_per_turn wird nicht mehr benutzt (Bewegung kommt aus den Attributen),
+## bleibt aber fuer bestehende Aufrufe in der Signatur.
+static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0, p_map_id: String = "",
+		p_settings: Dictionary = {}, chars: Array = []) -> GameState:
 	assert(names.size() == start_cells.size())
 	var s := GameState.new()
 	s.map_id = p_map_id
 	s.settings = p_settings.duplicate(true)
 	for i in names.size():
-		s.players.append({
-			"id": "p%d" % (i + 1),
-			"name": str(names[i]),
-			"pos": start_cells[i],
-			"steps_left": steps_per_turn if i == 0 else 0,
-			"inv": ResourceConfig.empty_inventory(),
-			"quests": [],
-		})
+		s.players.append(make_player(i, str(names[i]), start_cells[i], chars[i] if i < chars.size() else {}))
+	s.players[0]["steps_left"] = s.move_points(0)
 	return s
+
+
+## Neuer Spieler-Datensatz (Spielstart und Einstieg ins laufende Spiel).
+static func make_player(index: int, player_name: String, pos: Vector2i, character = {}) -> Dictionary:
+	return {
+		"id": "p%d" % (index + 1),
+		"name": player_name,
+		"pos": pos,
+		"steps_left": 0,
+		"inv": ResourceConfig.empty_inventory(),
+		"quests": [],
+		"char": Attributes.normalize_char(character),
+		"companion": {},
+	}
+
+
+## Schritte pro Zug (END + DEX).
+func move_points(i: int) -> int:
+	return Attributes.move_points(players[i]["char"])
+
+
+## Tragegrenze je Rohstoff (STR + END, Baer-Begleiter +5).
+func carry_limit(i: int) -> int:
+	return Attributes.carry_limit(players[i]["char"], players[i].get("companion", {}))
+
+
+## Sichtweite in Feldern (PER + INT, Raben-/Fuchs-/Eulen-Begleiter mehr).
+func sight_range(i: int) -> int:
+	return Attributes.sight_range(players[i]["char"], players[i].get("companion", {}))
 
 
 func current() -> Dictionary:
@@ -103,6 +129,8 @@ func to_dict() -> Dictionary:
 			"steps_left": p["steps_left"],
 			"inv": p["inv"].duplicate(),
 			"quests": p.get("quests", []).duplicate(),
+			"char": p["char"].duplicate(true),
+			"companion": p.get("companion", {}).duplicate(),
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -131,6 +159,8 @@ static func from_dict(d: Dictionary) -> GameState:
 			"steps_left": int(p["steps_left"]),
 			"inv": _read_inventory(p.get("inv", {})),
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
+			"char": Attributes.normalize_char(p.get("char", {})),
+			"companion": p.get("companion", {}) if p.get("companion", {}) is Dictionary else {},
 		})
 	var res: Dictionary = d.get("resources", {})
 	for id in res:

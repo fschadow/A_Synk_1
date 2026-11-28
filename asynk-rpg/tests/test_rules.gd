@@ -21,6 +21,8 @@ func _init() -> void:
 	test_water_rules()
 	test_map_gen()
 	test_villages()
+	test_hex_coord()
+	test_attributes()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -211,11 +213,11 @@ func test_harvest_limits_and_regrow() -> void:
 	# Tragegrenze
 	var u := new_state()
 	u.players[0]["pos"] = Vector2i(1, 0)
-	u.players[0]["inv"][ResourceConfig.STEIN] = ResourceConfig.CARRY_LIMIT
+	u.players[0]["inv"][ResourceConfig.STEIN] = u.carry_limit(0)
 	check(run_action(u, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE).begins_with("Du kannst nicht mehr tragen"), "Tragegrenze greift")
-	u.players[0]["inv"][ResourceConfig.AESTE] = ResourceConfig.CARRY_LIMIT
+	u.players[0]["inv"][ResourceConfig.AESTE] = u.carry_limit(0)
 	check(run_action(u, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) == "", "Sammeln geht, solange Obst noch Platz hat")
-	check(u.players[0]["inv"][ResourceConfig.AESTE] == ResourceConfig.CARRY_LIMIT, "Aeste bleiben bei der Grenze")
+	check(u.players[0]["inv"][ResourceConfig.AESTE] == u.carry_limit(0), "Aeste bleiben bei der Grenze")
 
 
 func test_reachable() -> void:
@@ -415,3 +417,34 @@ func test_villages() -> void:
 			villages += 1
 			check(gen["types"][WorldObjects.id_cell(id)] == Terrain.GRASS, "Dorf steht auf Wiese")
 	check(villages >= 2, "Generierte Karte hat Doerfer (%d)" % villages)
+
+
+func test_hex_coord() -> void:
+	check(HexCoord.distance(Vector2i(0, 0), Vector2i(1, 1)) == 1, "Nachbar (1,1) hat Abstand 1")
+	check(HexCoord.distance(Vector2i(0, 0), Vector2i(1, -1)) == 2, "(1,-1) ist kein Nachbar: Abstand 2")
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		check(HexCoord.distance(Vector2i(3, 3), Vector2i(3, 3) + o) == 1, "Alle 6 Nachbarn haben Abstand 1 (%s)" % o)
+	check(HexCoord.ring(Vector2i(0, 0), 1).size() == 6 and HexCoord.ring(Vector2i(0, 0), 2).size() == 12, "Ringe: 6, 12 Felder")
+	check(HexCoord.area(Vector2i(0, 0), 2).size() == 19, "Umkreis 2: 19 Felder")
+	check(HexCoord.from_cube(HexCoord.to_cube(Vector2i(5, -3))) == Vector2i(5, -3), "Kubisch hin und zurueck")
+
+
+func test_attributes() -> void:
+	check(Attributes.all_pairs().size() == 21, "21 Attribut-Paare")
+	var c := Attributes.default_char("fuchs")
+	check(Attributes.validate_creation(c) == "", "Standard-Charakter ist gueltig")
+	check(Attributes.move_points(c) == GameRules.STEPS_PER_TURN, "Standard: %d Schritte" % GameRules.STEPS_PER_TURN)
+	check(Attributes.value(c, "per") == int(c["attrs"]["per"]) + 1, "Fuchs: +1 Wahrnehmung")
+	var fast := Attributes.normalize_char({"species": "hase", "attrs": {"str": 3, "end": 7, "per": 3, "dex": 7, "cha": 3, "int": 3, "wil": 3}})
+	check(Attributes.validate_creation(fast) == "", "Schneller Hase gueltig")
+	check(Attributes.move_points(fast) == 2 + (7 + 8) / 4, "Bewegung = 2 + (END+DEX)/4 (Hase +1 DEX)")
+	check(Attributes.carry_limit(fast) == 4 + 3 + 7, "Tragen = 4 + STR + END")
+	var cheat := Attributes.normalize_char({"species": "baer", "attrs": {"str": 10, "end": 10, "per": 3, "dex": 3, "cha": 3, "int": 3, "wil": 3}})
+	check(Attributes.validate_creation(cheat) != "", "Zu hohe Startwerte abgelehnt")
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", {}, [fast, c])
+	check(s.players[0]["steps_left"] == Attributes.move_points(fast), "Erster Spieler startet mit seinen Schritten")
+	GameRules.apply(s, GameRules.make_end_turn(s))
+	check(s.players[1]["steps_left"] == Attributes.move_points(c), "Naechster Spieler bekommt seine eigenen Schritte")
+	check(GameState.from_json(s.to_json()).players[0]["char"] == s.players[0]["char"], "Charakter ueberlebt JSON")
+	s.players[0]["companion"] = {"species": "baer"}
+	check(s.carry_limit(0) == Attributes.carry_limit(fast) + 5, "Baer-Begleiter: +5 Tragen")

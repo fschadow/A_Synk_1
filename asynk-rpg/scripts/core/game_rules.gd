@@ -19,6 +19,8 @@ extends RefCounted
 ## Wer denselben Startstand hat und dieselben Zuege anwendet, landet immer beim
 ## selben Ergebnis. Darauf baut spaeter der asynchrone Austausch auf.
 
+## Schritte des Standard-Charakters (Tests/alte Aufrufe). Im Spiel kommen die
+## Schritte aus den Attributen (GameState.move_points).
 const STEPS_PER_TURN := 4
 
 const TYPE_MOVE := "move"
@@ -191,9 +193,9 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 
 
 ## Zug fuer einen neuen Spieler, der auf `pos` startet.
-static func make_join(state: GameState, player_name: String, pos: Vector2i) -> Dictionary:
+static func make_join(state: GameState, player_name: String, pos: Vector2i, character := {}) -> Dictionary:
 	return {"type": TYPE_JOIN, "player": state.players.size(), "round": state.round_number,
-		"name": player_name, "pos": [pos.x, pos.y]}
+		"name": player_name, "pos": [pos.x, pos.y], "char": Attributes.normalize_char(character)}
 
 
 static func _validate_join(state: GameState, map: HexMap, move: Dictionary) -> String:
@@ -275,10 +277,10 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 	var y := ResourceConfig.yields(action, kind, state.season())
 	var room := false
 	for item in y:
-		if me["inv"][item] < ResourceConfig.CARRY_LIMIT:
+		if me["inv"][item] < state.carry_limit(int(move["player"])):
 			room = true
 	if not room:
-		return "Du kannst nicht mehr tragen (max. %d)" % ResourceConfig.CARRY_LIMIT
+		return "Du kannst nicht mehr tragen (max. %d)" % state.carry_limit(int(move["player"]))
 	return ""
 
 
@@ -298,23 +300,16 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			for item in q.get("want", {}):
 				me["inv"][item] -= q["want"][item]
 			for item in q.get("reward", {}):
-				me["inv"][item] = mini(me["inv"][item] + q["reward"][item], ResourceConfig.CARRY_LIMIT)
+				me["inv"][item] = mini(me["inv"][item] + q["reward"][item], state.carry_limit(m["player"]))
 			me["quests"].append(m["quest"])
 		TYPE_JOIN:
-			state.players.append({
-				"id": "p%d" % (state.players.size() + 1),
-				"name": m["name"],
-				"pos": _cell(m["pos"]),
-				"steps_left": 0,
-				"inv": ResourceConfig.empty_inventory(),
-				"quests": [],
-			})
+			state.players.append(GameState.make_player(state.players.size(), m["name"], _cell(m["pos"]), m.get("char", {})))
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
 			state.current_player = (state.current_player + 1) % state.players.size()
 			if state.current_player == 0:
 				state.round_number += 1
-			state.players[state.current_player]["steps_left"] = STEPS_PER_TURN
+			state.players[state.current_player]["steps_left"] = state.move_points(state.current_player)
 	state.history.append(m)
 
 
@@ -327,7 +322,7 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
 	for item in y:
-		me["inv"][item] = mini(me["inv"][item] + y[item], ResourceConfig.CARRY_LIMIT)
+		me["inv"][item] = mini(me["inv"][item] + y[item], state.carry_limit(m["player"]))
 	if m["action"] == ResourceConfig.ACT_FELL:
 		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true}
 		return
@@ -368,6 +363,8 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 		m["pos"] = [c.x, c.y]
 	if move.has("cost"):
 		m["cost"] = int(move["cost"])
+	if move.has("char") and move["char"] is Dictionary:
+		m["char"] = Attributes.normalize_char(move["char"])
 	return m
 
 

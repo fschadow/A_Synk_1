@@ -41,7 +41,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 2
+const PROTOCOL := 3
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -260,7 +260,7 @@ func start_local(player_name: String) -> void:
 	leave()
 	mode = Mode.LOCAL
 	lobby = _new_lobby(false)
-	_add_player(player_name, device_id, 1)
+	_add_player(player_name, device_id, 1, false, saved_char())
 	lobby_changed.emit()
 
 
@@ -270,7 +270,7 @@ func host_game(player_name: String) -> String:
 	if err != "":
 		return err
 	lobby = _new_lobby(true)
-	_add_player(player_name, device_id, 1)
+	_add_player(player_name, device_id, 1, false, saved_char())
 	lobby_changed.emit()
 	return ""
 
@@ -392,9 +392,61 @@ func add_ai_player() -> void:
 	for p in players():
 		if p["ai"]:
 			n += 1
-	_add_player("KI %d" % n, "", 0, is_resume())
+	_add_player("KI %d" % n, "", 0, is_resume(), random_char())
 	players()[-1]["ai"] = true
 	_broadcast_lobby()
+
+
+## Charakter, den dieses Geraet zuletzt erstellt hat (fuer den ersten Spieler).
+func saved_char() -> Dictionary:
+	return Attributes.normalize_char(load_setting("char", {}))
+
+
+## Zufaelliger, gueltiger Charakter (KI-Mitspieler).
+static func random_char() -> Dictionary:
+	var order := GameData.species_order()
+	var c := Attributes.default_char(order[randi() % order.size()])
+	var ids := Attributes.ids()
+	for id in ids:
+		c["attrs"][id] = int(Attributes.data()["start"])
+	var left := Attributes.points_left(c)
+	while left > 0:
+		var id: String = ids[randi() % ids.size()]
+		if c["attrs"][id] < int(Attributes.data()["start_max"]):
+			c["attrs"][id] += 1
+			left -= 1
+	return c
+
+
+## Charakter eines Spielers setzen (Charaktergenerator in der Lobby).
+## Liefert "" oder den Grund, warum er nicht gueltig ist.
+func set_char(index: int, character: Dictionary) -> String:
+	var c := Attributes.normalize_char(character)
+	var err := Attributes.validate_creation(c)
+	if err != "":
+		return err
+	if index == _first_own_player():
+		save_setting("char", c)
+	if is_authority():
+		var p := player_entry(index)
+		if p.is_empty() or lobby["running"]:
+			return "Das Spiel läuft schon"
+		p["char"] = c
+		_broadcast_lobby()
+	elif is_client():
+		_req_set_char.rpc_id(1, index, c)
+	return ""
+
+
+func _first_own_player() -> int:
+	for i in players().size():
+		if int(players()[i]["peer"]) == my_peer() and not players()[i]["ai"]:
+			return i
+	return -1
+
+
+func player_chars() -> Array:
+	return players().map(func(p): return p.get("char", {}))
 
 
 func remove_player(index: int) -> void:
@@ -410,7 +462,7 @@ func take_slot(index: int) -> void:
 		_assign(index, 1, device_id)
 		_broadcast_lobby()
 	elif is_client():
-		_claim.rpc_id(1, index, _pending_name)
+		_claim.rpc_id(1, index, _pending_name, {})
 
 
 ## Lobby eines geladenen Spiels (Host): Platz freigeben fuer andere Geraete.
@@ -427,13 +479,13 @@ func free_slot(index: int) -> void:
 ## Client im laufenden Spiel: als neuer Spieler einsteigen.
 func join_as_new() -> void:
 	if is_client():
-		_claim.rpc_id(1, -1, _pending_name)
+		_claim.rpc_id(1, -1, _pending_name, saved_char())
 
 
 ## Client im laufenden Spiel: freien Platz uebernehmen.
 func claim(index: int) -> void:
 	if is_client():
-		_claim.rpc_id(1, index, _pending_name)
+		_claim.rpc_id(1, index, _pending_name, {})
 
 
 func set_turn_time(seconds: int) -> void:
@@ -503,7 +555,7 @@ func attach(s: GameSession) -> void:
 	if is_authority():
 		for i in range(s.state.players.size(), players().size()):
 			var p: Dictionary = players()[i]
-			if s.try_submit(GameRules.make_join(s.state, p["name"], s.free_start_cell())) != "":
+			if s.try_submit(GameRules.make_join(s.state, p["name"], s.free_start_cell(), p.get("char", {}))) != "":
 				push_warning("Neuer Spieler %s konnte nicht einsteigen" % p["name"])
 			p.erase("new")
 		while players().size() > s.state.players.size():
@@ -599,6 +651,7 @@ func _normalize_lobby(raw: Dictionary) -> Dictionary:
 		p["orig"] = str(p.get("orig", p["device"]))
 		p["peer"] = int(p.get("peer", 0))
 		p["connected"] = bool(p.get("connected", false))
+		p["char"] = Attributes.normalize_char(p.get("char", {}))
 		p.erase("new")
 	return l
 
@@ -623,9 +676,9 @@ func _open_server() -> String:
 	return ""
 
 
-func _add_player(player_name: String, device: String, peer: int, is_new := false) -> void:
+func _add_player(player_name: String, device: String, peer: int, is_new := false, character := {}) -> void:
 	var p := {"name": player_name.left(20), "device": device, "orig": device, "peer": peer,
-		"ai": false, "connected": true}
+		"ai": false, "connected": true, "char": Attributes.normalize_char(character)}
 	if is_new:
 		p["new"] = true
 	players().append(p)
@@ -812,7 +865,7 @@ func _hello(device: String, protocol: int, player_name: String) -> void:
 
 ## index >= 0: freien Platz uebernehmen, -1: als neuer Spieler einsteigen.
 @rpc("any_peer", "call_remote", "reliable")
-func _claim(index: int, player_name: String) -> void:
+func _claim(index: int, player_name: String, character: Dictionary) -> void:
 	if not is_host():
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -829,13 +882,13 @@ func _claim(index: int, player_name: String) -> void:
 		if lobby["running"]:
 			if session == null:
 				return
-			var err := session.try_submit(GameRules.make_join(session.state, player_name, session.free_start_cell()))
+			var err := session.try_submit(GameRules.make_join(session.state, player_name, session.free_start_cell(), character))
 			if err != "":
 				_move_rejected.rpc_id(id, err)
 				return
-			_add_player(player_name, device, id)
+			_add_player(player_name, device, id, false, character)
 		elif is_resume():
-			_add_player(player_name, device, id, true)
+			_add_player(player_name, device, id, true, character)
 		else:
 			return
 	else:
@@ -859,6 +912,18 @@ func _req_add_player(player_name: String) -> void:
 		return
 	_add_player(player_name, _peer_devices[id]["device"], id, is_resume())
 	_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _req_set_char(index: int, character: Dictionary) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var p := player_entry(index)
+	if not is_host() or lobby["running"] or p.is_empty() or int(p["peer"]) != id:
+		return
+	var c := Attributes.normalize_char(character)
+	if Attributes.validate_creation(c) == "":
+		p["char"] = c
+		_broadcast_lobby()
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -904,6 +969,10 @@ func _reject(peer: int, reason: String) -> void:
 func _welcome() -> void:
 	status_changed.emit("")
 	joined.emit()
+	# Eigenen gespeicherten Charakter mitbringen.
+	var mine := _first_own_player()
+	if mine >= 0 and not is_resume():
+		set_char(mine, saved_char())
 
 
 @rpc("authority", "call_remote", "reliable")

@@ -1,0 +1,47 @@
+{
+	"_info": "Attribute und Dual-Attribut-System. Jeder Effekt haengt an genau einem Paar aus zwei Attributen. Formel je Effekt: wert = base + floor((a + b) / div). Werte zum Balancing hier aendern.",
+	"min": 1,
+	"max": 10,
+	"start": 3,
+	"free_points": 8,
+	"start_max": 7,
+	"attributes": [
+		{"id": "str", "short": "STR", "name": "Stärke", "text": "Kraft für schwere Arbeit und Nahkampf"},
+		{"id": "end", "short": "END", "name": "Ausdauer", "text": "Durchhalten auf langen Reisen"},
+		{"id": "per", "short": "PER", "name": "Wahrnehmung", "text": "Sehen, Spuren lesen, Gefahren erkennen"},
+		{"id": "dex", "short": "DEX", "name": "Geschicklichkeit", "text": "Präzision und Beweglichkeit"},
+		{"id": "cha", "short": "CHA", "name": "Charisma", "text": "Ausstrahlung, Verhandeln, Freundschaften"},
+		{"id": "int", "short": "INT", "name": "Intelligenz", "text": "Wissen, Forschung, Planung"},
+		{"id": "wil", "short": "WIL", "name": "Willenskraft", "text": "Innere Stärke und Tierverständnis"}
+	],
+	"effects": {
+		"move": {"pair": "end+dex", "base": 2, "div": 4, "name": "Bewegung", "unit": "Schritte pro Zug"},
+		"carry": {"pair": "str+end", "base": 4, "div": 1, "name": "Tragen", "unit": "je Rohstoff"},
+		"sight": {"pair": "per+int", "base": 1, "div": 5, "name": "Sicht", "unit": "Felder"},
+		"diplomacy": {"pair": "cha+wil", "base": 0, "div": 1, "name": "Diplomatie", "unit": "Punkte"}
+	},
+	"pairs": {
+		"str+end": {"name": "Belastbarkeit", "text": "Tragekapazität, schwere körperliche Arbeit, Bauen", "effects": ["carry"]},
+		"str+per": {"name": "Wachsamkeit", "text": "Schutz auf Reisen, Fallen und Hindernisse bemerken und beseitigen", "effects": []},
+		"str+dex": {"name": "Kampftechnik", "text": "Präzise Nahkampfangriffe, sauberes Fällen", "effects": []},
+		"str+cha": {"name": "Eindruck", "text": "Respekt bei wehrhaften Stämmen, Einschüchtern", "effects": []},
+		"str+int": {"name": "Handwerk", "text": "Werkzeuge und schwere Bauteile herstellen", "effects": []},
+		"str+wil": {"name": "Zähigkeit", "text": "Durchhalten bei Hunger und Kälte", "effects": []},
+		"end+per": {"name": "Spurensuche", "text": "Fährten über lange Strecken folgen", "effects": []},
+		"end+dex": {"name": "Reisen", "text": "Bewegungsreichweite, schwieriges Gelände", "effects": ["move"]},
+		"end+cha": {"name": "Gastfreundschaft", "text": "Lange Besuche bei Stämmen, Feste", "effects": []},
+		"end+int": {"name": "Überleben", "text": "Wildnis-Wissen, Lager aufschlagen", "effects": []},
+		"end+wil": {"name": "Wetterfestigkeit", "text": "Sturm, Schnee und Hitze trotzen", "effects": []},
+		"per+dex": {"name": "Sammeln", "text": "Gezielt ernten, seltene Pflanzen finden", "effects": []},
+		"per+cha": {"name": "Menschenkenntnis", "text": "Stimmungen und Bedürfnisse von Stämmen erkennen", "effects": []},
+		"per+int": {"name": "Erkundung", "text": "Sichtweite, verborgene Orte entdecken, Ruinen analysieren", "effects": ["sight"]},
+		"per+wil": {"name": "Instinkt", "text": "Gefahren vorausahnen", "effects": []},
+		"dex+cha": {"name": "Darbietung", "text": "Unterhalten, Handel geschickt führen", "effects": []},
+		"dex+int": {"name": "Feinarbeit", "text": "Komplexe Gegenstände und Fahrzeuge bauen", "effects": []},
+		"dex+wil": {"name": "Ruhige Hand", "text": "Fischen, Zähmen, Geduldsarbeit", "effects": []},
+		"cha+int": {"name": "Verhandlung", "text": "Bessere Handelsbedingungen, Verträge", "effects": []},
+		"cha+wil": {"name": "Führung", "text": "Beziehungen zu Stämmen, Moral von Verbündeten", "effects": ["diplomacy"]},
+		"int+wil": {"name": "Naturkunde", "text": "Wettervorhersage, Rituale, Naturphänomene", "effects": []}
+	},
+	"default": {"str": 4, "end": 4, "per": 5, "dex": 4, "cha": 4, "int": 4, "wil": 4}
+}

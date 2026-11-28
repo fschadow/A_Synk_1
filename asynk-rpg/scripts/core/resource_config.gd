@@ -10,12 +10,18 @@ const OBST := "obst"
 const LAUB := "laub"
 const STEIN := "stein"
 const FISCH := "fisch"
-const ITEMS: Array[String] = [HOLZ, AESTE, OBST, LAUB, STEIN, FISCH]
+const KRAEUTER := "kraeuter"
+const ERZ := "erz"
+const SELTEN := "selten"
+const FASERN := "fasern"
+const ITEMS: Array[String] = [HOLZ, AESTE, OBST, LAUB, STEIN, FISCH, KRAEUTER, ERZ, FASERN, SELTEN]
 const ITEM_NAMES := {
 	HOLZ: "Holz", AESTE: "Äste", OBST: "Obst", LAUB: "Laub", STEIN: "Stein", FISCH: "Fisch",
+	KRAEUTER: "Kräuter", ERZ: "Erz", FASERN: "Fasern", SELTEN: "Seltenes",
 }
 
-## So viel kann ein Spieler hoechstens von jedem Rohstoff tragen.
+## Tragegrenze ohne Charakter (alte Spielstaende). Sonst: Attributes.carry_limit
+## (STR + END) bzw. GameState.carry_limit().
 const CARRY_LIMIT := 10
 
 # --- Faehigkeiten (Knoepfe in der Aktionsleiste) ---

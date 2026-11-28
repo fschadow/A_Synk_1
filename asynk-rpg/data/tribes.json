@@ -1,0 +1,150 @@
+{
+	"_info": "Tierarten und ihre Staemme. Reihenfolge = Spalte in assets/npc/Portraits.png und Doerfer.png. Jahreszeiten: 0 Fruehling, 1 Sommer, 2 Herbst, 3 Winter. likes: Wert eines geschenkten Rohstoffs (Beziehungspunkte). needs: was der Stamm in einer Jahreszeit braucht. trades: Tausch ab 'freundlich'. produces: was ein verbuendeter Stamm alle 'every' Runden bereitstellt. companion: Begleiter ab 'vertraut'.",
+	"order": ["fuchs", "dachs", "hase", "baer", "igel", "eule", "rabe", "biber"],
+	"species": {
+		"fuchs": {
+			"name": "Fuchs", "people": "Fuchsvolk", "focus": "Kundschafter, Informationen, Erkundung",
+			"bonus": {"per": 1},
+			"look": {"fur": "d9762a", "light": "fff1e0", "cloth": "3f6e8c", "accent": "e8c872"},
+			"tribes": ["Rotfell-Füchse", "Silberruten", "Füchse vom Hang", "Nebelpfoten"],
+			"villages": ["Fuchsbau", "Rotfellhöhe", "Spurenhain", "Fuchswinkel"],
+			"leaders": ["Frida Fuchs", "Ferdinand Fuchs", "Fenja Fuchs", "Falk Fuchs"],
+			"greetings": ["Na sieh mal einer an, Besuch! Im Fuchsbau ist immer etwas zu tun.", "Psst – wir haben dich schon von Weitem gesehen."],
+			"likes": {"obst": 3, "fisch": 2, "fasern": 1},
+			"needs": {"2": {"obst": 2}},
+			"trades": [{"give": {"fisch": 2}, "get": {"fasern": 3}}, {"give": {"obst": 2}, "get": {"kraeuter": 1}}],
+			"produces": {"items": {"fasern": 1}, "every": 1, "winter": false},
+			"companion": {"name": "Fuchs-Kundschafter", "text": "+1 Sicht", "sight": 1},
+			"quests": [
+				{"id": "fuchs_1", "text": "Mein Bau braucht ein neues Dach. Bringst du mir Äste?", "want": {"aeste": 3}, "reward": {"obst": 2}},
+				{"id": "fuchs_2", "text": "Für den Winter brauche ich Holz zum Heizen.", "want": {"holz": 2}, "reward": {"fisch": 2}}
+			]
+		},
+		"dachs": {
+			"name": "Dachs", "people": "Dachsgilde", "focus": "Graben, Stein und Erz, Tunnel",
+			"bonus": {"end": 1},
+			"look": {"fur": "6e6a66", "light": "f2f0ea", "cloth": "7a4a2a", "accent": "c0392b"},
+			"tribes": ["Grauröcke", "Tiefgräber", "Steinpfoten"],
+			"villages": ["Dachshügel", "Grabenhof", "Tiefbau"],
+			"leaders": ["Dietrich Dachs", "Dora Dachs", "Dankwart Dachs"],
+			"greetings": ["Hm? Ach, du bist es. Ich grabe gerade einen neuen Gang – willst du helfen?"],
+			"likes": {"laub": 2, "obst": 2, "kraeuter": 1},
+			"needs": {"3": {"laub": 3}},
+			"trades": [{"give": {"laub": 3}, "get": {"erz": 1}}, {"give": {"obst": 2}, "get": {"stein": 2}}],
+			"produces": {"items": {"stein": 1}, "every": 1, "winter": true},
+			"companion": {"name": "Dachs-Gräber", "text": "+1 Stein/Erz beim Abbauen", "yield": {"mine": {"stein": 1}}},
+			"quests": [
+				{"id": "dachs_1", "text": "Meine Gänge stürzen ein! Steine würden sie stützen.", "want": {"stein": 2}, "reward": {"holz": 2}},
+				{"id": "dachs_2", "text": "Weiches Laub für mein Bett wäre herrlich.", "want": {"laub": 3}, "reward": {"erz": 1}}
+			]
+		},
+		"hase": {
+			"name": "Hase", "people": "Hasenbund", "focus": "Landwirtschaft, Heilung, Sammeln",
+			"bonus": {"dex": 1},
+			"look": {"fur": "c9b49a", "light": "fbf4ea", "cloth": "6f9a3a", "accent": "f0a8c8"},
+			"tribes": ["Langohren", "Kleefeld-Hasen", "Wiesenbund", "Morgentau"],
+			"villages": ["Hasenwinkel", "Kleefeld", "Möhrengrund", "Tauwiese"],
+			"leaders": ["Hanna Hase", "Hugo Hase", "Hilde Hase", "Hinnerk Hase"],
+			"greetings": ["Hallo hallo! Schön, dass du vorbeihoppelst!"],
+			"likes": {"obst": 2, "kraeuter": 2, "fasern": 1},
+			"needs": {"3": {"obst": 2}},
+			"trades": [{"give": {"aeste": 3}, "get": {"kraeuter": 2}}],
+			"produces": {"items": {"kraeuter": 1, "obst": 1}, "every": 2, "winter": false},
+			"companion": {"name": "Hasen-Sammler", "text": "+1 Kräuter beim Sammeln", "yield": {"collect": {"kraeuter": 1}}},
+			"quests": [
+				{"id": "hase_1", "text": "Ich habe solchen Hunger auf etwas Süßes. Hast du Obst?", "want": {"obst": 2}, "reward": {"kraeuter": 2}},
+				{"id": "hase_2", "text": "Für mein Nest suche ich Laub.", "want": {"laub": 2}, "reward": {"aeste": 3}}
+			]
+		},
+		"baer": {
+			"name": "Bär", "people": "Bärenklan", "focus": "Stärke, Verteidigung, Handwerk",
+			"bonus": {"str": 1},
+			"look": {"fur": "7a5032", "light": "c89a6a", "cloth": "8c2f39", "accent": "e8c872"},
+			"tribes": ["Bärenklan vom Berg", "Braunpelze", "Honigtatzen"],
+			"villages": ["Bärenhöhle", "Tatzenfels", "Honigtal"],
+			"leaders": ["Bruno Bär", "Berta Bär", "Bodo Bär"],
+			"greetings": ["Brumm. Willkommen in der Bärenhöhle. Hast du zufällig etwas Leckeres dabei?"],
+			"likes": {"fisch": 3, "obst": 2},
+			"needs": {"2": {"fisch": 3}},
+			"trades": [{"give": {"fisch": 2}, "get": {"holz": 3}}],
+			"produces": {"items": {"holz": 1}, "every": 1, "winter": false},
+			"companion": {"name": "Bären-Träger", "text": "+5 Tragekapazität", "carry": 5},
+			"quests": [
+				{"id": "baer_1", "text": "Fisch! Ich brauche Fisch, bevor ich mich zum Winterschlaf lege.", "want": {"fisch": 2}, "reward": {"holz": 3}},
+				{"id": "baer_2", "text": "Meine Höhle braucht einen Eingang aus Stein.", "want": {"stein": 3}, "reward": {"obst": 3}}
+			]
+		},
+		"igel": {
+			"name": "Igel", "people": "Igelsippe", "focus": "Vorräte, Geduld, Schutz",
+			"bonus": {"wil": 1},
+			"look": {"fur": "8a6a4a", "light": "f0dcc0", "cloth": "4f7f9f", "accent": "e8a040"},
+			"tribes": ["Stachelsippe", "Laubhaufen-Igel", "Heckenvolk"],
+			"villages": ["Igelhain", "Laubhaufen", "Heckenrund"],
+			"leaders": ["Ida Igel", "Isidor Igel", "Imke Igel"],
+			"greetings": ["Oh! Entschuldige die Stacheln. Ich sammle gerade Vorräte für den Winter."],
+			"likes": {"obst": 2, "laub": 2},
+			"needs": {"2": {"laub": 3}},
+			"trades": [{"give": {"laub": 2}, "get": {"obst": 2}}],
+			"produces": {"items": {"obst": 1}, "every": 2, "winter": false},
+			"companion": {"name": "Igel-Vorratshalter", "text": "+1 Obst beim Sammeln", "yield": {"collect": {"obst": 1}}},
+			"quests": [
+				{"id": "igel_1", "text": "Ein bisschen Obst für meinen Wintervorrat?", "want": {"obst": 1}, "reward": {"aeste": 2}},
+				{"id": "igel_2", "text": "Ich baue mir einen Laubhaufen zum Überwintern.", "want": {"laub": 4}, "reward": {"fisch": 2}}
+			]
+		},
+		"eule": {
+			"name": "Eule", "people": "Eulenkreis", "focus": "Weisheit, Nacht, Wetter",
+			"bonus": {"int": 1},
+			"look": {"fur": "9a7a5a", "light": "efe0c8", "cloth": "5a6e3a", "accent": "f2c230"},
+			"tribes": ["Nachtwächter", "Eulenkreis vom Turm", "Federrat"],
+			"villages": ["Eulenruh", "Mondturm", "Federhain"],
+			"leaders": ["Otto Eule", "Olga Eule", "Oswin Eule"],
+			"greetings": ["Huhu. Die Nacht ist lang, und ein weiser Vogel braucht so manches."],
+			"likes": {"fisch": 2, "kraeuter": 2},
+			"needs": {"3": {"fisch": 1}},
+			"trades": [{"give": {"kraeuter": 2}, "get": {"selten": 1}}],
+			"produces": {"items": {"kraeuter": 1}, "every": 2, "winter": true},
+			"companion": {"name": "Eulen-Späher", "text": "+1 Sicht, sagt das Wetter voraus", "sight": 1, "forecast": true},
+			"quests": [
+				{"id": "eule_1", "text": "Für meinen Nistplatz brauche ich feste Äste.", "want": {"aeste": 2}, "reward": {"stein": 2}},
+				{"id": "eule_2", "text": "Ein Fisch zum Abendessen wäre sehr freundlich.", "want": {"fisch": 1}, "reward": {"kraeuter": 2}}
+			]
+		},
+		"rabe": {
+			"name": "Rabe", "people": "Rabenrat", "focus": "Wissen, Forschung, alte Geheimnisse",
+			"bonus": {"cha": 1},
+			"look": {"fur": "2c2c3a", "light": "5a5a70", "cloth": "6a3a7a", "accent": "c0c8d8"},
+			"tribes": ["Rabenrat", "Schwarzfedern", "Krächzer vom Felsen"],
+			"villages": ["Rabenfels", "Federturm", "Krähenhorst"],
+			"leaders": ["Rabea Rabe", "Raimund Rabe", "Ruth Rabe"],
+			"greetings": ["Kraah! Ein Wanderer. Wir wissen viel – und tauschen Wissen gegen Glänzendes."],
+			"likes": {"selten": 4, "erz": 2, "obst": 1},
+			"needs": {"0": {"selten": 1}},
+			"trades": [{"give": {"obst": 2}, "get": {"erz": 1}}, {"give": {"selten": 1}, "get": {"fisch": 3}}],
+			"produces": {"items": {"selten": 1}, "every": 4, "winter": true},
+			"companion": {"name": "Raben-Kundschafter", "text": "+2 Sicht (fliegt voraus)", "sight": 2},
+			"quests": [
+				{"id": "rabe_1", "text": "Wir sammeln Glänzendes. Bring uns ein Stück Erz!", "want": {"erz": 1}, "reward": {"selten": 1}},
+				{"id": "rabe_2", "text": "Für unsere Schriftrollen brauchen wir Fasern.", "want": {"fasern": 3}, "reward": {"kraeuter": 2}}
+			]
+		},
+		"biber": {
+			"name": "Biber", "people": "Biberbund", "focus": "Bauen, Wasser, Dämme und Boote",
+			"bonus": {"str": 1},
+			"look": {"fur": "8a5a2e", "light": "d8b48a", "cloth": "3a6a5a", "accent": "e0a030"},
+			"tribes": ["Dammbauer", "Biberbund vom Fluss", "Nagezahn-Sippe"],
+			"villages": ["Biberdamm", "Flussburg", "Nagewerk"],
+			"leaders": ["Bernd Biber", "Bettina Biber", "Balduin Biber"],
+			"greetings": ["Moin! Pass auf den Damm auf – der hält, wenn man ihn pflegt."],
+			"likes": {"aeste": 2, "holz": 3},
+			"needs": {"0": {"aeste": 4}},
+			"trades": [{"give": {"stein": 2}, "get": {"holz": 3}}],
+			"produces": {"items": {"holz": 2}, "every": 2, "winter": false},
+			"companion": {"name": "Biber-Schwimmer", "text": "Fluss kostet nur 1 Schritt, +1 Holz beim Fällen", "river_cost": 1, "yield": {"fell": {"holz": 1}}},
+			"quests": [
+				{"id": "biber_1", "text": "Unser Damm hat ein Loch! Wir brauchen Äste.", "want": {"aeste": 4}, "reward": {"fisch": 2}},
+				{"id": "biber_2", "text": "Für den neuen Damm fehlen uns Steine.", "want": {"stein": 2}, "reward": {"holz": 3}}
+			]
+		}
+	}
+}

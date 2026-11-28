@@ -36,6 +36,9 @@ var _lobby_back: Button
 var _slot_box: VBoxContainer
 var _saves_box: VBoxContainer
 var _load_status: Label
+var _char_page: VBoxContainer
+var _creator: CharacterCreator
+var _char_index := -1
 
 
 func _ready() -> void:
@@ -163,6 +166,13 @@ func _build() -> void:
 	_slot_box.add_theme_constant_override("separation", 8)
 	_slot_page.add_child(_slot_box)
 	MenuStyle.button(_slot_page, "Abbrechen", _back)
+
+	# --- Charaktergenerator ---
+	_char_page = _new_page(pages)
+	_creator = CharacterCreator.new()
+	_char_page.add_child(_creator)
+	_creator.finished.connect(_on_char_done)
+	_creator.cancelled.connect(_show_lobby)
 
 	# --- Spiel laden ---
 	_load_page = _new_page(pages)
@@ -350,6 +360,23 @@ func _set_map(key: String, value: Variant) -> void:
 	Net.set_map(m)
 
 
+func _edit_char(index: int) -> void:
+	var p := Net.player_entry(index)
+	if p.is_empty():
+		return
+	_char_index = index
+	_show_page(_char_page)
+	_creator.edit(p["name"], p.get("char", {}))
+
+
+func _on_char_done(character: Dictionary) -> void:
+	var err := Net.set_char(_char_index, character)
+	if err != "":
+		_creator._status.text = err
+		return
+	_show_lobby()
+
+
 func _ip_hint() -> String:
 	var ips := LanDiscovery.local_ipv4()
 	var text := "Andere Geräte im selben WLAN finden das Spiel automatisch oder verbinden sich mit: %s" % (
@@ -380,9 +407,15 @@ func _player_row(i: int, p: Dictionary) -> Control:
 		tags.append("Host")
 	if p.get("new", false):
 		tags.append("neu")
+	var species := str(GameData.species(str(p.get("char", {}).get("species", ""))).get("name", ""))
+	if species != "":
+		tags.push_front(species)
 	var l := MenuStyle.label(row, "%d. %s%s" % [i + 1, p["name"], "  (%s)" % ", ".join(tags) if not tags.is_empty() else ""], 20)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var idx := i
+	# Charakter: fuer eigene Spieler (bei geladenen Spielen nur neue)
+	if mine and (not Net.is_resume() or p.get("new", false)):
+		MenuStyle.button(row, "Charakter", func(): _edit_char(idx), 120, 16)
 	if Net.is_resume() and not p.get("new", false):
 		if not p["connected"] or (p["ai"] and Net.is_authority()):
 			MenuStyle.button(row, "Übernehmen", func(): Net.take_slot(idx), 130, 16)
