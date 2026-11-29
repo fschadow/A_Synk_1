@@ -41,7 +41,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 2
+const PROTOCOL := 3
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.

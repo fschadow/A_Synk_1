@@ -74,7 +74,7 @@ func _refresh(state: GameState) -> void:
 	for item in _values:
 		var n: int = me["inv"][item]
 		var label: Label = _values[item]
-		label.text = "%d" % n if n < ResourceConfig.CARRY_LIMIT else "%d (voll)" % n
+		label.text = "%d" % n if n < Attributes.carry_limit(me) else "%d (voll)" % n
 
 
 func _shown_player(state: GameState) -> int:

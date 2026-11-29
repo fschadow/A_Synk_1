@@ -16,6 +16,7 @@ const ITEM_NAMES := {
 }
 
 ## So viel kann ein Spieler hoechstens von jedem Rohstoff tragen.
+## Traglimit mit Start-Staerke (das echte Limit: Attributes.carry_limit).
 const CARRY_LIMIT := 10
 
 # --- Faehigkeiten (Knoepfe in der Aktionsleiste) ---

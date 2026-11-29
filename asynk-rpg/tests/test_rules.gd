@@ -23,6 +23,7 @@ func _init() -> void:
 	test_villages()
 	test_web_server()
 	test_ui_scale()
+	test_attributes()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -501,3 +502,48 @@ func test_ui_scale() -> void:
 	# Eigene Stufe wirkt mit
 	check(is_equal_approx(ui.compute(Vector2(1280, 720), 96, "pc", 1.5), 1.5), "Stufe 150 Prozent")
 	check(ui.compute(Vector2(100, 100), 96, "pc") >= 0.25, "Nie kleiner als 0.25")
+
+
+func test_attributes() -> void:
+	var s := new_state()
+	var p: Dictionary = s.players[0]
+	check(p["attr"] == Attributes.defaults(), "Neue Spieler haben Start-Attribute")
+	check(Attributes.steps_per_turn(p) == GameRules.STEPS_PER_TURN, "Startwerte: 4 Schritte wie bisher")
+	check(Attributes.carry_limit(p) == ResourceConfig.CARRY_LIMIT, "Startwerte: Traglimit 10 wie bisher")
+	check(Attributes.sight_range(p) == 4 and Attributes.explore_range(p) == 2, "Sicht 4, Erkundung 2")
+	# Erkundung nie groesser als die halbe Sichtweite
+	for sicht in range(1, 6):
+		for wahr in range(1, 6):
+			var q := {"attr": {"sicht": sicht, "wahrnehmung": wahr}}
+			check(Attributes.explore_range(q) <= Attributes.sight_range(q) / 2,
+				"Erkundung <= Sicht/2 (S%d W%d)" % [sicht, wahr])
+	check(Attributes.explore_range({"attr": {"sicht": 5, "wahrnehmung": 5}}) == 3, "S5 W5 -> Erkundung 3")
+	check(Attributes.explore_range({"attr": {"sicht": 1, "wahrnehmung": 5}}) == 1, "S1 begrenzt Erkundung auf 1")
+	# Ausdauer -> Schritte beim Zugbeginn
+	s.players[1]["attr"]["ausdauer"] = 4
+	GameRules.apply(s, GameRules.make_end_turn(s))
+	check(s.players[1]["steps_left"] == 6, "Ausdauer 4 -> 6 Schritte")
+	# Staerke -> Traglimit
+	s.players[1]["attr"]["staerke"] = 1
+	check(GameRules.carry_limit(s, 1) == 8, "Staerke 1 -> Traglimit 8")
+	# Speichern/Laden, alte Staende ohne attr
+	s.players[1]["attr"]["geschick"] = 5
+	var back := GameState.from_json(s.to_json())
+	check(back.players[1]["attr"]["geschick"] == 5 and back.players[1]["attr"]["ausdauer"] == 4, "Attribute im Spielstand")
+	var old := s.to_dict()
+	old["version"] = 3
+	for op in old["players"]:
+		op.erase("attr")
+	var migrated := GameState.from_dict(old)
+	check(migrated.players[1]["attr"] == Attributes.defaults(), "Alter Spielstand (v3): Start-Attribute")
+	check(Attributes.read({"sicht": 99, "staerke": -3})["sicht"] == 5 and Attributes.read({"staerke": -3})["staerke"] == 1, "Werte auf 1-5 begrenzt")
+	# Geschick: +1 beim Sammeln/Fischen ab 4, nicht beim Faellen
+	check(Attributes.harvest_bonus({"attr": {"geschick": 4}}, ResourceConfig.ACT_FISH) == 1, "Geschick 4: +1 Fisch")
+	check(Attributes.harvest_bonus({"attr": {"geschick": 3}}, ResourceConfig.ACT_FISH) == 0, "Geschick 3: kein Bonus")
+	check(Attributes.harvest_bonus({"attr": {"geschick": 5}}, ResourceConfig.ACT_FELL) == 0, "Faellen ohne Bonus")
+	# Join bekommt Start-Attribute
+	var m := small_map()
+	var j := GameRules.make_join(s, "Mia", Vector2i(3, 0))
+	check(GameRules.validate(s, m, j) == "", "Join gueltig")
+	GameRules.apply(s, j)
+	check(s.players[-1]["attr"] == Attributes.defaults(), "Neuer Spieler hat Start-Attribute")

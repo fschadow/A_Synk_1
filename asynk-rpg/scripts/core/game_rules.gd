@@ -19,6 +19,7 @@ extends RefCounted
 ## Wer denselben Startstand hat und dieselben Zuege anwendet, landet immer beim
 ## selben Ergebnis. Darauf baut spaeter der asynchrone Austausch auf.
 
+## Schritte pro Zug mit Start-Attributen (siehe Attributes.steps_per_turn).
 const STEPS_PER_TURN := 4
 
 const TYPE_MOVE := "move"
@@ -275,10 +276,10 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 	var y := ResourceConfig.yields(action, kind, state.season())
 	var room := false
 	for item in y:
-		if me["inv"][item] < ResourceConfig.CARRY_LIMIT:
+		if me["inv"][item] < Attributes.carry_limit(me):
 			room = true
 	if not room:
-		return "Du kannst nicht mehr tragen (max. %d)" % ResourceConfig.CARRY_LIMIT
+		return "Du kannst nicht mehr tragen (max. %d)" % Attributes.carry_limit(me)
 	return ""
 
 
@@ -298,7 +299,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			for item in q.get("want", {}):
 				me["inv"][item] -= q["want"][item]
 			for item in q.get("reward", {}):
-				me["inv"][item] = mini(me["inv"][item] + q["reward"][item], ResourceConfig.CARRY_LIMIT)
+				me["inv"][item] = mini(me["inv"][item] + q["reward"][item], Attributes.carry_limit(me))
 			me["quests"].append(m["quest"])
 		TYPE_JOIN:
 			state.players.append({
@@ -308,13 +309,15 @@ static func apply(state: GameState, move: Dictionary) -> void:
 				"steps_left": 0,
 				"inv": ResourceConfig.empty_inventory(),
 				"quests": [],
+				"attr": Attributes.defaults(),
 			})
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
 			state.current_player = (state.current_player + 1) % state.players.size()
 			if state.current_player == 0:
 				state.round_number += 1
-			state.players[state.current_player]["steps_left"] = STEPS_PER_TURN
+			var next := state.players[state.current_player]
+			next["steps_left"] = Attributes.steps_per_turn(next)
 	state.history.append(m)
 
 
@@ -326,14 +329,32 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var target: String = m["target"]
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
+	var bonus := Attributes.harvest_bonus(me, m["action"])
 	for item in y:
-		me["inv"][item] = mini(me["inv"][item] + y[item], ResourceConfig.CARRY_LIMIT)
+		me["inv"][item] = mini(me["inv"][item] + y[item] + bonus, Attributes.carry_limit(me))
 	if m["action"] == ResourceConfig.ACT_FELL:
 		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true}
 		return
 	var left := state.resource_amount(target, kind) - 1
 	var gone: bool = left <= 0 and not ResourceConfig.regrows(kind)
 	state.resources[target] = {"amount": left, "since": state.round_number, "gone": gone}
+
+
+## Abgeleitete Werte eines Spielers (aus seinen Attributen).
+static func steps_per_turn(state: GameState, player: int) -> int:
+	return Attributes.steps_per_turn(state.players[player])
+
+
+static func carry_limit(state: GameState, player: int) -> int:
+	return Attributes.carry_limit(state.players[player])
+
+
+static func sight_range(state: GameState, player: int) -> int:
+	return Attributes.sight_range(state.players[player])
+
+
+static func explore_range(state: GameState, player: int) -> int:
+	return Attributes.explore_range(state.players[player])
 
 
 ## Spielt eine Liste von Zuegen auf einem Startstand nach. Bricht beim ersten

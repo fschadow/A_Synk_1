@@ -4,7 +4,9 @@ extends RefCounted
 ## to_dict()/from_dict() in JSON umwandeln, damit der Stand spaeter in einer
 ## (Google-Drive-)Datei zwischen den Spielern hin und her gehen kann.
 
-const FORMAT_VERSION := 3
+## 4: Attribute (attr), Ziel (goal), Erkundung (explored). Aeltere Staende
+## bekommen beim Laden Startwerte.
+const FORMAT_VERSION := 4
 
 var map_id: String = ""
 ## Spiel-Einstellungen, die die Regeln beeinflussen (gleich auf allen Geraeten):
@@ -16,7 +18,8 @@ var round_number: int = 1
 ## Index in players, wer gerade am Zug ist.
 var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
-##                 "inv": {item: int}}  (siehe ResourceConfig.ITEMS)
+##                 "inv": {item: int}, "quests": [id], "attr": {name: 1..5}}
+## (siehe ResourceConfig.ITEMS, Attributes)
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
 var history: Array[Dictionary] = []
@@ -40,6 +43,7 @@ static func new_game(names: Array, start_cells: Array, steps_per_turn: int, p_ma
 			"steps_left": steps_per_turn if i == 0 else 0,
 			"inv": ResourceConfig.empty_inventory(),
 			"quests": [],
+			"attr": Attributes.defaults(),
 		})
 	return s
 
@@ -103,6 +107,7 @@ func to_dict() -> Dictionary:
 			"steps_left": p["steps_left"],
 			"inv": p["inv"].duplicate(),
 			"quests": p.get("quests", []).duplicate(),
+			"attr": Attributes.read(p.get("attr")),
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -131,6 +136,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"steps_left": int(p["steps_left"]),
 			"inv": _read_inventory(p.get("inv", {})),
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
+			"attr": Attributes.read(p.get("attr")),
 		})
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
