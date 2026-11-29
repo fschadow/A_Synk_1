@@ -195,6 +195,31 @@ func request_move_to(cell: Vector2i) -> bool:
 	return _request([move])
 
 
+## Zu einem (evtl. fernen) Ziel laufen: so weit es in diesem Zug geht, das
+## Ziel wird fuer die naechsten Runden gemerkt (set_goal).
+func request_route(cell: Vector2i) -> bool:
+	if not _may_act():
+		return false
+	var r := GameRules.make_route_moves(state, map, cell)
+	if r.has("error"):
+		move_rejected.emit(r["error"])
+		return false
+	return _request(r["moves"])
+
+
+## Zum gemerkten Ziel weiterlaufen (Knopf "Loslaufen").
+func request_continue_goal() -> bool:
+	if state == null or state.current().get("goal") == null:
+		return false
+	return request_route(state.current()["goal"])
+
+
+func request_clear_goal() -> bool:
+	if not _may_act() or state.current().get("goal") == null:
+		return false
+	return _request([GameRules.make_set_goal(state, null)])
+
+
 ## Mit gewaehlter Faehigkeit auf ein Feld getippt: hinlaufen (falls noetig)
 ## und dort abbauen. ACT_WALK ist normales Laufen.
 func request_action(cell: Vector2i, action: String) -> bool:

@@ -29,6 +29,8 @@ var _waiting_for := -1
 var _last_local := -1
 var _season_label: Label
 var _last_season := -2
+var _goal_box: HBoxContainer
+var _goal_go: Button
 
 
 func _ready() -> void:
@@ -82,6 +84,19 @@ func _build() -> void:
 	_end_button.text = "Zug beenden"
 	_end_button.pressed.connect(func(): _session.request_end_turn())
 	box.add_child(MenuStyle.touch(_end_button))
+	# Gemerktes Ziel (ueber mehrere Runden): weiterlaufen oder loeschen
+	_goal_box = HBoxContainer.new()
+	_goal_box.add_theme_constant_override("separation", 6)
+	_goal_box.visible = false
+	box.add_child(_goal_box)
+	_goal_go = Button.new()
+	_goal_go.text = "Loslaufen"
+	_goal_go.pressed.connect(func(): _session.request_continue_goal())
+	_goal_box.add_child(MenuStyle.touch(_goal_go))
+	var goal_clear := Button.new()
+	goal_clear.text = "Ziel löschen"
+	goal_clear.pressed.connect(func(): _session.request_clear_goal())
+	_goal_box.add_child(MenuStyle.touch(goal_clear))
 	var focus := Button.new()
 	focus.text = "Zur Figur"
 	focus.pressed.connect(func(): focus_requested.emit())
@@ -178,8 +193,24 @@ func _refresh(state: GameState) -> void:
 	else:
 		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte" % [state.round_number, who, me["steps_left"]]
 	_end_button.disabled = not Net.controls(state.current_player) or Net.is_paused(state)
+	_refresh_goal(state)
 	_refresh_season(state)
 	_refresh_pause(state)
+
+
+func _refresh_goal(state: GameState) -> void:
+	var goal = state.current().get("goal")
+	_goal_box.visible = goal != null and Net.controls(state.current_player) and _session.map != null
+	if not _goal_box.visible:
+		return
+	var plan := GameRules.plan_route(state, _session.map, state.current_player, goal)
+	if plan.is_empty():
+		_goal_go.text = "Ziel nicht erreichbar"
+		_goal_go.disabled = true
+		return
+	var turns: int = plan["turns"]
+	_goal_go.disabled = plan["segments"][0].is_empty()
+	_goal_go.text = "Loslaufen (noch %d %s)" % [turns, "Runde" if turns == 1 else "Runden"]
 
 
 func _refresh_season(state: GameState) -> void:

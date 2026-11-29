@@ -14,6 +14,8 @@ var _start_zoom: Vector2
 var _cam_tween: Tween
 var _village_dialog: VillageDialog
 var village_view: VillageView
+var path_preview: PathPreview
+var _hover_cell := Vector2i(-99999, -99999)
 
 
 func _ready() -> void:
@@ -32,6 +34,9 @@ func _ready() -> void:
 	village_view = VillageView.new()
 	village_view.name = "VillageView"
 	add_child(village_view)
+	path_preview = PathPreview.new()
+	path_preview.name = "PathPreview"
+	add_child(path_preview)
 	_village_dialog = VillageDialog.new()
 	_village_dialog.name = "VillageDialog"
 	$CanvasLayer.add_child(_village_dialog)
@@ -54,13 +59,56 @@ func _input(event: InputEvent) -> void:
 		_on_tap(event.position)
 	else:
 		Camera.moveCamera(event)
+		if event is InputEventMouseMotion and event.button_mask == 0:
+			_on_hover(event.position)
+
+
+func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
+	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
+	return Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
+
+
+## Maus ueber der Karte (PC): im Laufmodus den Weg dorthin vorschauen.
+func _on_hover(screen_pos: Vector2) -> void:
+	if Glob.CurStatus != Glob.Status.Nothing or Session.state == null \
+			or not Net.controls(Session.state.current_player) or Ui.covers(screen_pos) or Hud.covers(screen_pos):
+		return
+	var cell := _screen_to_cell(screen_pos)
+	if cell == _hover_cell:
+		return
+	_hover_cell = cell
+	if not Session.map.is_walkable(cell) or cell == Session.state.current()["pos"]:
+		path_preview.clear()
+		return
+	path_preview.show_route(cell)
+
+
+## Laufmodus: Ziel in diesem Zug -> sofort laufen. Ferneres Ziel: erster Tipp
+## zeigt die Vorschau, zweiter Tipp aufs selbe Feld laeuft los und merkt das Ziel.
+func _walk_tap(cell: Vector2i) -> void:
+	var st := Session.state
+	if cell == st.current()["pos"]:
+		path_preview.clear()
+		return
+	if not GameRules.make_move_to(st, Session.map, cell).is_empty():
+		path_preview.clear()
+		Session.request_move_to(cell)
+		return
+	if path_preview.has_preview and path_preview.target == cell and not path_preview.plan.is_empty():
+		path_preview.clear()
+		Session.request_route(cell)
+		return
+	var plan := path_preview.show_route(cell)
+	if plan.is_empty():
+		Session.move_rejected.emit("Feld nicht erreichbar")
+	else:
+		Session.move_rejected.emit("Nochmal tippen: losgehen (%d Runden)" % plan["turns"])
 
 
 func _on_tap(screen_pos: Vector2) -> void:
 	if Ui.covers(screen_pos) or Hud.covers(screen_pos) or _any_unit_moving():
 		return
-	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
-	var cell: Vector2i = Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
+	var cell := _screen_to_cell(screen_pos)
 	# Tippen auf ein Tier-Dorf oeffnet den Dialog (egal welche Faehigkeit).
 	for id in Session.objects.ids_at(cell):
 		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE:
@@ -75,6 +123,9 @@ func _on_tap(screen_pos: Vector2) -> void:
 			return
 		_pending_fell = cell
 		_fell_dialog.popup_centered()
+		return
+	if action == ResourceConfig.ACT_WALK:
+		_walk_tap(cell)
 		return
 	Session.request_action(cell, action)
 

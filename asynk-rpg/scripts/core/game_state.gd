@@ -18,7 +18,8 @@ var round_number: int = 1
 ## Index in players, wer gerade am Zug ist.
 var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
-##                 "inv": {item: int}, "quests": [id], "attr": {name: 1..5}}
+##                 "inv": {item: int}, "quests": [id], "attr": {name: 1..5},
+##                 "goal": Vector2i oder null (Ziel ueber mehrere Runden)}
 ## (siehe ResourceConfig.ITEMS, Attributes)
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
@@ -44,6 +45,7 @@ static func new_game(names: Array, start_cells: Array, steps_per_turn: int, p_ma
 			"inv": ResourceConfig.empty_inventory(),
 			"quests": [],
 			"attr": Attributes.defaults(),
+			"goal": null,
 		})
 	return s
 
@@ -108,6 +110,7 @@ func to_dict() -> Dictionary:
 			"inv": p["inv"].duplicate(),
 			"quests": p.get("quests", []).duplicate(),
 			"attr": Attributes.read(p.get("attr")),
+			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -137,6 +140,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"inv": _read_inventory(p.get("inv", {})),
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"attr": Attributes.read(p.get("attr")),
+			"goal": _read_cell(p.get("goal")),
 		})
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
@@ -149,6 +153,12 @@ static func from_dict(d: Dictionary) -> GameState:
 	for m in d.get("history", []):
 		s.history.append(GameRules.normalize_move(m))
 	return s
+
+
+static func _read_cell(raw) -> Variant:
+	if raw is Array and raw.size() >= 2:
+		return Vector2i(int(raw[0]), int(raw[1]))
+	return null
 
 
 static func _read_inventory(raw: Dictionary) -> Dictionary:

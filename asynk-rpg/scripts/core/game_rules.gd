@@ -8,6 +8,10 @@ extends RefCounted
 ##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L"}
 ##   {"type": "join",     "player": 3, "round": 5, "name": "Mia", "pos": [x, y]}
 ##   {"type": "quest",    "player": 0, "round": 2, "target": "x,y,V", "quest": "fuchs_1"}
+##   {"type": "set_goal", "player": 0, "round": 2, "cell": [x, y]}   (cell null = Ziel loeschen)
+##
+## "set_goal": Ziel ueber mehrere Runden merken (kostet nichts). Es steht in
+## player["goal"] und wird automatisch geloescht, wenn die Figur dort ankommt.
 ##
 ## "join": ein neuer Spieler steigt in ein laufendes Spiel ein (nur der Host
 ## erzeugt diesen Zug). Er kommt ans Ende der Zugreihenfolge.
@@ -27,6 +31,7 @@ const TYPE_END_TURN := "end_turn"
 const TYPE_HARVEST := "harvest"
 const TYPE_JOIN := "join"
 const TYPE_QUEST := "quest"
+const TYPE_SET_GOAL := "set_goal"
 const MAX_PLAYERS := 20
 
 
@@ -187,6 +192,13 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return _validate_harvest(state, map, move, objects)
 		TYPE_QUEST:
 			return _validate_quest(state, map, move, objects)
+		TYPE_SET_GOAL:
+			var raw = move.get("cell")
+			if raw == null:
+				return ""
+			if not map.is_walkable(_cell(raw)):
+				return "Ziel %s ist kein begehbares Feld" % _cell(raw)
+			return ""
 		_:
 			return "Unbekannter Zugtyp %s" % move.get("type")
 
@@ -291,6 +303,10 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			var me := state.players[m["player"]]
 			me["pos"] = _cell(m["path"][-1])
 			me["steps_left"] -= int(m["cost"]) if m.has("cost") else m["path"].size()
+			if me.get("goal") != null and me["goal"] == me["pos"]:
+				me["goal"] = null  # Ziel erreicht
+		TYPE_SET_GOAL:
+			state.players[m["player"]]["goal"] = null if m["cell"] == null else _cell(m["cell"])
 		TYPE_HARVEST:
 			_apply_harvest(state, m)
 		TYPE_QUEST:
@@ -310,6 +326,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 				"inv": ResourceConfig.empty_inventory(),
 				"quests": [],
 				"attr": Attributes.defaults(),
+				"goal": null,
 			})
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
@@ -338,6 +355,82 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var left := state.resource_amount(target, kind) - 1
 	var gone: bool = left <= 0 and not ResourceConfig.regrows(kind)
 	state.resources[target] = {"amount": left, "since": state.round_number, "gone": gone}
+
+
+## Ziel setzen (cell = null loescht es).
+static func make_set_goal(state: GameState, cell: Variant) -> Dictionary:
+	var c = null
+	if cell != null:
+		c = [cell.x, cell.y]
+	return {"type": TYPE_SET_GOAL, "player": state.current_player, "round": state.round_number, "cell": c}
+
+
+## Weg zu einem Ziel ueber mehrere Runden planen (wie Civilization).
+## Liefert {} wenn das Ziel nie erreichbar ist, sonst
+##   {"path": [Vector2i...], "segments": [[Vector2i...], ...], "turns": int, "cost": int}
+## segments[i] = Felder, die in Zug i+1 gelaufen werden (Zug 1 = jetzt, mit
+## den restlichen Schritten; kann leer sein, wenn sie nicht reichen), danach je
+## volle Schritte (Ausdauer). turns = Anzahl Zuege bis zum Ziel.
+## Andere Figuren blockieren nur im laufenden Zug: der Weg darf spaeter durch
+## ihre Felder fuehren (wird beim Weiterlaufen neu berechnet).
+static func plan_route(state: GameState, map: HexMap, player: int, target: Vector2i) -> Dictionary:
+	var me := state.players[player]
+	var start: Vector2i = me["pos"]
+	if target == start or not map.is_walkable(target):
+		return {}
+	var cost := cost_func(state, map)
+	var occupied := state.occupied_cells(player)
+	if occupied.has(target):
+		return {}
+	# Erst mit allen Figuren als Hindernis, sonst ohne (dann zaehlen sie nur jetzt).
+	var path := map.find_path(start, target, occupied, -1, cost)
+	if path.is_empty():
+		path = map.find_path(start, target, [], -1, cost)
+	if path.is_empty():
+		return {}
+	var full := Attributes.steps_per_turn(me)
+	var budget: int = me["steps_left"] if player == state.current_player else full
+	var segments: Array = [[]]
+	var used := 0
+	var total := 0
+	var first := true
+	for c in path:
+		var step: int = cost.call(c)
+		if step > full:
+			return {}  # Feld kostet mehr, als ein ganzer Zug hergibt
+		total += step
+		# Im ersten Zug darf kein besetztes Feld betreten werden.
+		var blocked_now: bool = first and occupied.has(c)
+		if used + step > budget or blocked_now:
+			segments.append([])
+			first = false
+			budget = full
+			used = 0
+		used += step
+		segments[-1].append(c)
+	return {"path": path, "segments": segments, "turns": segments.size(), "cost": total}
+
+
+## Zuege fuer "zum Ziel laufen": im ersten Zug so weit es geht, und das Ziel
+## merken, falls es nicht in diesem Zug erreicht wird. {"moves": [...]} oder {"error": ...}.
+static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) -> Dictionary:
+	var plan := plan_route(state, map, state.current_player, target)
+	if plan.is_empty():
+		return {"error": "Feld nicht erreichbar"}
+	var moves: Array[Dictionary] = []
+	var me := state.current()
+	if plan["turns"] > 1 and me.get("goal") != target:
+		moves.append(make_set_goal(state, target))
+	var seg: Array = plan["segments"][0]
+	if not seg.is_empty():
+		var p := []
+		for c in seg:
+			p.append([c.x, c.y])
+		moves.append({"type": TYPE_MOVE, "player": state.current_player, "round": state.round_number,
+			"path": p, "cost": map.path_cost(seg, cost_func(state, map))})
+	if moves.is_empty():
+		return {"error": "Keine Schritte mehr – nächste Runde weiter"}
+	return {"moves": moves, "turns": plan["turns"]}
 
 
 ## Abgeleitete Werte eines Spielers (aus seinen Attributen).
@@ -389,6 +482,13 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 		m["pos"] = [c.x, c.y]
 	if move.has("cost"):
 		m["cost"] = int(move["cost"])
+	if m["type"] == TYPE_SET_GOAL:
+		var raw = move.get("cell")
+		if raw == null:
+			m["cell"] = null
+		else:
+			var c := _cell(raw)
+			m["cell"] = [c.x, c.y]
 	return m
 
 

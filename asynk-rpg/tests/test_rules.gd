@@ -24,6 +24,7 @@ func _init() -> void:
 	test_web_server()
 	test_ui_scale()
 	test_attributes()
+	test_routes()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -547,3 +548,105 @@ func test_attributes() -> void:
 	check(GameRules.validate(s, m, j) == "", "Join gueltig")
 	GameRules.apply(s, j)
 	check(s.players[-1]["attr"] == Attributes.defaults(), "Neuer Spieler hat Start-Attribute")
+
+
+## Lange Karte 0..11 x 0..2 (fuer Wege ueber mehrere Runden).
+func long_map(types: Dictionary = {}) -> HexMap:
+	var t := {}
+	for x in 12:
+		for y in 3:
+			t[Vector2i(x, y)] = Terrain.GRASS
+	for c in types:
+		t[c] = types[c]
+	return HexMap.from_types(t)
+
+
+func test_routes() -> void:
+	var m := long_map()
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var target := Vector2i(10, 1)
+	var plan := GameRules.plan_route(s, m, 0, target)
+	check(not plan.is_empty(), "Weg ueber mehrere Runden gefunden")
+	check(plan["cost"] == plan["path"].size(), "Wiese: 1 Schritt je Feld")
+	check(plan["turns"] == ceili(plan["cost"] / 4.0), "Rundenzahl = Kosten / 4 (%d)" % plan["turns"])
+	check(plan["segments"][0].size() == 4, "Erster Zug: 4 Felder")
+	var n := 0
+	for seg in plan["segments"]:
+		n += seg.size()
+	check(n == plan["path"].size() and plan["segments"][-1][-1] == target, "Segmente ergeben den Weg")
+	# Weniger Schritte uebrig -> erstes Segment kuerzer
+	s.players[0]["steps_left"] = 1
+	var p1 := GameRules.plan_route(s, m, 0, target)
+	check(p1["segments"][0].size() == 1, "Mit 1 Schritt: erstes Segment 1 Feld")
+	s.players[0]["steps_left"] = 0
+	var p0 := GameRules.plan_route(s, m, 0, target)
+	check(p0["segments"][0].is_empty() and p0["turns"] == plan["turns"] + 1, "Ohne Schritte: erst naechste Runde")
+	s.players[0]["steps_left"] = 4
+	# Teure Felder (Kosten 2) verlaengern die Reise
+	var river := {}
+	for y in 3:
+		river[Vector2i(5, y)] = Terrain.RIVER
+	var m2 := long_map(river)
+	var p2 := GameRules.plan_route(s, m2, 0, target)
+	var river_cost := Terrain.move_cost(Terrain.RIVER, -1, 0)
+	if river_cost > 0:
+		check(p2["cost"] == plan["cost"] - 1 + river_cost, "Flussfeld kostet %d" % river_cost)
+		var seg_ok := true
+		for seg in p2["segments"]:
+			if m2.path_cost(seg, GameRules.cost_func(s, m2)) > 4:
+				seg_ok = false
+		check(seg_ok, "Kein Segment ueber 4 Schritte")
+	# Unerreichbar: Wand aus tiefem Wasser
+	var wall := {}
+	for y in 3:
+		wall[Vector2i(6, y)] = Terrain.DEEP
+	check(GameRules.plan_route(s, long_map(wall), 0, target).is_empty(), "Hinter tiefem Wasser: unerreichbar")
+	check(GameRules.plan_route(s, m, 0, Vector2i(11, 0)).is_empty(), "Feld eines anderen Spielers: kein Ziel")
+	# Andere Figur im Weg: nur im ersten Zug ein Hindernis
+	var s3 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(6, 1)], GameRules.STEPS_PER_TURN, "t")
+	var narrow := {}
+	for x in 12:
+		narrow[Vector2i(x, 0)] = Terrain.DEEP
+		narrow[Vector2i(x, 2)] = Terrain.DEEP
+	var p3 := GameRules.plan_route(s3, long_map(narrow), 0, target)
+	check(not p3.is_empty() and p3["path"].has(Vector2i(6, 1)), "Spaeter durch das Feld der anderen Figur")
+
+	# set_goal: validate/apply/replay, Ziel wird beim Ankommen geloescht
+	var s4 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var start := s4.duplicate_state()
+	var r := GameRules.make_route_moves(s4, m, target)
+	check(r.has("moves") and r["moves"][0]["type"] == GameRules.TYPE_SET_GOAL, "Fernes Ziel: erst set_goal")
+	check(r["moves"].size() == 2 and r["moves"][1]["type"] == GameRules.TYPE_MOVE, "dann erstes Stueck laufen")
+	for mv in r["moves"]:
+		check(GameRules.validate(s4, m, mv) == "", "Route-Zug gueltig")
+		GameRules.apply(s4, mv)
+	check(s4.players[0]["goal"] == target and s4.players[0]["steps_left"] == 0, "Ziel gemerkt, Schritte verbraucht")
+	check(GameRules.validate(s4, m, GameRules.make_set_goal(s4, Vector2i(5, 9))) != "", "Ziel ausserhalb der Karte abgelehnt")
+	check(GameState.from_json(s4.to_json()).players[0]["goal"] == target, "Ziel im Spielstand")
+	var rep := start.duplicate_state()
+	check(GameRules.replay(rep, m, s4.history) == "" and rep.players[0]["goal"] == target, "Replay ergibt dasselbe Ziel")
+	# Weiterlaufen ueber die Runden bis zum Ziel
+	var guard := 0
+	while s4.players[0]["goal"] != null and guard < 20:
+		guard += 1
+		GameRules.apply(s4, GameRules.make_end_turn(s4))  # A -> B
+		GameRules.apply(s4, GameRules.make_end_turn(s4))  # B -> A
+		var cont := GameRules.make_route_moves(s4, m, s4.players[0]["goal"])
+		check(cont.has("moves"), "Weiterlaufen moeglich")
+		if not cont.has("moves"):
+			break
+		for mv in cont["moves"]:
+			GameRules.apply(s4, mv)
+	check(s4.players[0]["pos"] == target and s4.players[0]["goal"] == null, "Am Ziel angekommen, Ziel geloescht")
+	# Loeschen per set_goal null
+	GameRules.apply(s4, GameRules.make_set_goal(s4, Vector2i(3, 1)))
+	GameRules.apply(s4, GameRules.make_set_goal(s4, null))
+	check(s4.players[0]["goal"] == null, "set_goal null loescht das Ziel")
+	# Nahes Ziel: kein set_goal
+	var near := GameRules.make_route_moves(s4, m, s4.players[0]["pos"] + Vector2i(-1, 0))
+	check(near.has("moves") and near["moves"].size() == 1, "Nahes Ziel: nur laufen")
+	# KI folgt dem Ziel
+	var s5 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	s5.players[0]["goal"] = target
+	var ai := SimpleAI.next_moves(s5, m, WorldObjects.from_dict({}))
+	check(not ai.is_empty() and ai[-1]["type"] == GameRules.TYPE_MOVE, "KI laeuft Richtung Ziel")

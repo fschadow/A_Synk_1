@@ -134,6 +134,37 @@ func _ready() -> void:
 		check(s.players[s.current_player]["quests"].has(q["id"]), "Auftrag erledigt")
 		dlg.close()
 
+	# --- Wegvorschau: fernes Ziel antippen (Vorschau), nochmal tippen (losgehen + Ziel merken) ---
+	Glob.CurStatus = Glob.Status.Nothing
+	var me := s.current()
+	var cost := GameRules.cost_func(s, session.map)
+	var far_cells := session.map.reachable(me["pos"], s.occupied_cells(s.current_player), 14, cost)
+	var far: Vector2i = far_cells[-1]
+	var far_screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(far))
+	var pos_before: Vector2i = me["pos"]
+	if me["steps_left"] < 1:
+		me["steps_left"] = 4
+	world._on_tap(far_screen)
+	check(world.path_preview.has_preview and not world.path_preview.plan.is_empty(), "Erster Tipp: Wegvorschau")
+	check(world.path_preview.plan.get("turns", 0) > 1, "Ziel liegt mehrere Runden entfernt")
+	check(me["pos"] == pos_before, "Erster Tipp laeuft noch nicht")
+	world._on_tap(far_screen)
+	check(me.get("goal") == far, "Zweiter Tipp: Ziel gemerkt")
+	check(me["pos"] != pos_before, "Zweiter Tipp: erstes Stueck gelaufen")
+	await get_tree().create_timer(1.5).timeout
+	# Naechste Runde: HUD bietet "Loslaufen" an
+	var goal_player := s.current_player
+	while s.current_player != goal_player or s.players[goal_player]["steps_left"] == 0:
+		session.request_end_turn()
+	hud._overlay.visible = false
+	check(hud._goal_box.visible and hud._goal_go.text.begins_with("Loslaufen"), "HUD: " + hud._goal_go.text)
+	var p_goal: Vector2i = s.players[goal_player]["pos"]
+	hud._goal_go.pressed.emit()
+	check(s.players[goal_player]["pos"] != p_goal, "Loslaufen bringt die Figur weiter")
+	await get_tree().create_timer(1.5).timeout
+	session.request_clear_goal()
+	check(s.players[goal_player].get("goal") == null and not hud._goal_box.visible, "Ziel geloescht")
+
 	var bar = world.get_node("CanvasLayer/ResourceBar")
 	check(bar._values[ResourceConfig.HOLZ].text == str(ResourceConfig.FELL_WOOD), "Rohstoffleiste zeigt das Holz")
 
