@@ -27,6 +27,7 @@ func _init() -> void:
 	test_routes()
 	test_exploration()
 	test_resource_pips()
+	test_actions_and_collect_item()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -724,3 +725,78 @@ func test_resource_pips() -> void:
 	check(GameRules.resource_info(s, 0, water, Terrain.LAKE)["icon"] == "fish", "Fischgrund in Reichweite: Fisch")
 	s.resources[near_tree] = {"amount": 0, "since": 1, "gone": true}
 	check(GameRules.resource_info(s, 0, near_tree, tk).is_empty(), "Gefaellter Baum: nichts")
+
+
+func _entry(list: Array, id: String) -> Dictionary:
+	for e in list:
+		if e["id"] == id:
+			return e
+	return {}
+
+
+func test_actions_and_collect_item() -> void:
+	var m := small_map()
+	var o := small_objects()
+	o.set_kind("4,4,V", "village_fuchs")
+	var s := new_state()  # ohne Jahreszeiten: Apfelbaum gibt Aeste + Obst
+	# Baum + Stein auf (1,0), Spieler steht auf (0,0)
+	var a := GameRules.actions_at(s, m, o, 0, Vector2i(1, 0))
+	check(_entry(a, "walk")["enabled"] and _entry(a, "walk")["text"] == "Hinlaufen", "Baumfeld: Hinlaufen")
+	check(_entry(a, "collect_aeste")["enabled"] and _entry(a, "collect_obst")["enabled"], "Sammeln ▸ Äste und ▸ Obst")
+	check(_entry(a, "fell")["enabled"] and _entry(a, "mine")["enabled"], "Fällen und Abbauen")
+	check(_entry(a, "fish").is_empty(), "Kein Fischen am Baum")
+	# Wasser/Pfuetze
+	var w := GameRules.actions_at(s, m, o, 0, Vector2i(0, 1))
+	check(_entry(w, "fish")["enabled"] and _entry(w, "collect_aeste").is_empty(), "Pfütze: nur Fischen")
+	# Leeres Feld: nur Hinlaufen
+	var e := GameRules.actions_at(s, m, o, 0, Vector2i(3, 3))
+	check(e.size() == 1 and e[0]["id"] == "walk", "Leeres Feld: nur Hinlaufen")
+	# Dorf
+	var v := GameRules.actions_at(s, m, o, 0, Vector2i(4, 4))
+	check(_entry(v, "village")["enabled"] and _entry(v, "village")["text"].contains("Fuchsbau"), "Dorf besuchen")
+	# Ausgegraut mit Grund
+	s.players[0]["steps_left"] = 0
+	var g := GameRules.actions_at(s, m, o, 0, Vector2i(1, 0))
+	check(not _entry(g, "collect_aeste")["enabled"] and _entry(g, "collect_aeste")["reason"] != "", "Ohne Schritte ausgegraut: " + str(_entry(g, "collect_aeste")["reason"]))
+	check(not _entry(g, "walk")["enabled"] and _entry(g, "walk")["reason"] == "Keine Schritte mehr", "Hinlaufen ohne Schritte ausgegraut")
+	var other := GameRules.actions_at(s, m, o, 1, Vector2i(1, 0))
+	check(not _entry(other, "fell")["enabled"] and _entry(other, "fell")["reason"].contains("dran"), "Nicht am Zug: ausgegraut")
+	var far := GameRules.actions_at(new_state(), m, o, 0, Vector2i(5, 4))
+	check(_entry(far, "walk")["text"].contains("Runden"), "Fernes Feld: Hinlaufen mit Rundenzahl")
+	# Jahreszeit: im Winter nichts zu sammeln ausser Aesten, Obst nur im Sommer
+	var winter := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", {"season_length": 1})
+	winter.round_number = 4  # Winter
+	var wa := GameRules.actions_at(winter, m, o, 0, Vector2i(1, 0))
+	check(_entry(wa, "collect_obst").is_empty() and not _entry(wa, "collect_aeste").is_empty(), "Winter: nur Äste")
+
+	# collect mit item: genau 1 Stueck, Bestand -1
+	var s2 := new_state()
+	var plan := GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.OBST)
+	for mv in plan["moves"]:
+		check(GameRules.validate(s2, m, mv, o) == "", "Sammel-Zug gültig")
+		GameRules.apply(s2, mv)
+	var inv: Dictionary = s2.players[0]["inv"]
+	check(inv[ResourceConfig.OBST] == 1 and inv[ResourceConfig.AESTE] == 0, "Sammeln ▸ Obst: genau 1 Obst")
+	check(s2.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Bestand -1")
+	check(s2.players[0]["steps_left"] == 2, "1 Schritt Laufen + 1 Schritt Sammeln")
+	# Sorte ausserhalb der Saison abgelehnt
+	var bad := {"type": GameRules.TYPE_HARVEST, "player": 0, "round": winter.round_number, "action": ResourceConfig.ACT_COLLECT,
+		"target": "1,0,L", "kind": ResourceConfig.KIND_TREE_APPLE, "item": ResourceConfig.OBST}
+	winter.players[0]["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(winter, m, bad, o) != "", "Obst im Winter abgelehnt")
+	# Volles Traglimit fuer die Sorte
+	s2.players[0]["inv"][ResourceConfig.OBST] = Attributes.carry_limit(s2.players[0])
+	var full := GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.OBST)
+	check(full.has("error"), "Obst voll: abgelehnt")
+	check(not GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.AESTE).has("error"), "Äste gehen noch")
+	# Alter Sammel-Zug ohne item: Replay wie frueher (Ast + Obst)
+	var s3 := new_state()
+	var old_moves: Array = GameRules.make_action_at(s3, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT)["moves"]
+	check(not old_moves[-1].has("item"), "Ohne Sorte: alter Zug")
+	var s4 := new_state()
+	check(GameRules.replay(s4, m, old_moves, o) == "", "Replay alter Sammel-Zug")
+	check(s4.players[0]["inv"][ResourceConfig.AESTE] == 1 and s4.players[0]["inv"][ResourceConfig.OBST] == 1, "Alter Zug gibt Ast + Obst")
+	check(GameState.from_json(s2.to_json()).history[-1].get("item") == ResourceConfig.OBST, "item im Spielstand")
+	# KI waehlt Sorte nach Auftrag (Fuchs will Aeste)
+	var s5 := new_state()
+	check(SimpleAI.wanted_item(s5, o, Vector2i(1, 0)) == ResourceConfig.AESTE, "KI sammelt Äste für den Fuchs-Auftrag")

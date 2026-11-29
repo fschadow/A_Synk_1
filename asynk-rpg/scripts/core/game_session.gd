@@ -222,12 +222,12 @@ func request_clear_goal() -> bool:
 
 ## Mit gewaehlter Faehigkeit auf ein Feld getippt: hinlaufen (falls noetig)
 ## und dort abbauen. ACT_WALK ist normales Laufen.
-func request_action(cell: Vector2i, action: String) -> bool:
+func request_action(cell: Vector2i, action: String, item: String = "") -> bool:
 	if action == ResourceConfig.ACT_WALK:
 		return request_move_to(cell)
 	if not _may_act():
 		return false
-	var plan := GameRules.make_action_at(state, map, objects, cell, action)
+	var plan := GameRules.make_action_at(state, map, objects, cell, action, item)
 	if plan.has("error"):
 		move_rejected.emit(plan["error"])
 		return false

@@ -5,7 +5,10 @@ extends RefCounted
 ##
 ##   {"type": "move",     "player": 0, "round": 1, "path": [[x, y], ...]}
 ##   {"type": "end_turn", "player": 0, "round": 1}
-##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L"}
+##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L", "item": "obst"}
+##
+## Sammeln mit "item": genau 1 Stueck dieser Sorte (muss gerade verfuegbar
+## sein). Alte Sammel-Zuege ohne "item" geben wie frueher Aeste + Extra.
 ##   {"type": "join",     "player": 3, "round": 5, "name": "Mia", "pos": [x, y]}
 ##   {"type": "quest",    "player": 0, "round": 2, "target": "x,y,V", "quest": "fuchs_1"}
 ##   {"type": "set_goal", "player": 0, "round": 2, "cell": [x, y]}   (cell null = Ziel loeschen)
@@ -100,7 +103,8 @@ static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i,
 
 ## Baut die Zuege fuer "mit Faehigkeit auf ein Feld tippen": falls noetig erst
 ## hinlaufen, dann abbauen. Liefert {"moves": [...]} oder {"error": "..."}.
-static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String) -> Dictionary:
+static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String,
+		item: String = "") -> Dictionary:
 	var target := find_target(state, objects, cell, action)
 	if target == "":
 		return {"error": _nothing_here(action)}
@@ -123,6 +127,8 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 		return {"error": "Nicht genug Schritte zum Hinlaufen und Abbauen"}
 	var harvest := {"type": TYPE_HARVEST, "player": state.current_player, "round": state.round_number,
 		"action": action, "target": target, "kind": objects.kind(target)}
+	if item != "" and action == ResourceConfig.ACT_COLLECT:
+		harvest["item"] = item
 	# Abbau gegen den Stand NACH dem Hinlaufen pruefen (z. B. Tragegrenze).
 	var after := state.duplicate_state()
 	for m in moves:
@@ -286,6 +292,11 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 	if action != ResourceConfig.ACT_FELL and state.resource_amount(target, kind) <= 0:
 		return "Leer, wächst in einigen Runden nach" if ResourceConfig.regrows(kind) else "Leer"
 	var y := ResourceConfig.yields(action, kind, state.season())
+	if move.has("item") and action == ResourceConfig.ACT_COLLECT:
+		var item := str(move["item"])
+		if not y.has(item):
+			return "%s gibt es hier gerade nicht" % ResourceConfig.ITEM_NAMES.get(item, item)
+		y = {item: 1}
 	var room := false
 	for item in y:
 		if me["inv"][item] < Attributes.carry_limit(me):
@@ -351,6 +362,8 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var target: String = m["target"]
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
+	if m.has("item") and m["action"] == ResourceConfig.ACT_COLLECT:
+		y = {m["item"]: 1}
 	var bonus := Attributes.harvest_bonus(me, m["action"])
 	for item in y:
 		me["inv"][item] = mini(me["inv"][item] + y[item] + bonus, Attributes.carry_limit(me))
@@ -492,6 +505,88 @@ static func resource_info(state: GameState, player: int, id: String, kind: Strin
 	return {"icon": icon, "max": full, "filled": state.resource_amount(id, kind) if near else 0, "known": near}
 
 
+## Sorten, die man an diesem Objekt gerade sammeln kann (Jahreszeit).
+static func collect_items(state: GameState, kind: String) -> Array:
+	if not ResourceConfig.action_fits(ResourceConfig.ACT_COLLECT, kind):
+		return []
+	return ResourceConfig.yields(ResourceConfig.ACT_COLLECT, kind, state.season()).keys()
+
+
+## Alle Aktionen auf einem Feld fuer das Kontextmenue (Auswahl-Modus), auch
+## die gerade nicht moeglichen mit Grund. Jeder Eintrag:
+##   {"id": String, "text": String, "enabled": bool, "reason": String,
+##    "action": ResourceConfig.ACT_* | "walk" | "village", "item": String, "target": String}
+## Nur fuer den Spieler am Zug (player muss current_player sein, sonst alle aus).
+static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, player: int, cell: Vector2i) -> Array:
+	var out: Array = []
+	var my_turn := player == state.current_player
+	var not_turn := "%s ist dran" % state.current()["name"]
+	var me := state.players[player]
+	# Hinlaufen
+	if map.is_walkable(cell) and cell != me["pos"]:
+		var e := {"id": "walk", "action": ResourceConfig.ACT_WALK, "item": "", "target": "",
+			"text": "Hinlaufen", "enabled": false, "reason": ""}
+		var plan := plan_route(state, map, player, cell)
+		if plan.is_empty():
+			e["reason"] = "Nicht erreichbar"
+		else:
+			var turns: int = plan["turns"]
+			e["text"] = "Hinlaufen" if turns == 1 else "Hinlaufen (%d Runden)" % turns
+			if not my_turn:
+				e["reason"] = not_turn
+			elif plan["segments"][0].is_empty():
+				e["reason"] = "Keine Schritte mehr"
+			else:
+				e["enabled"] = true
+		out.append(e)
+	if objects == null:
+		return out
+	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus)
+	var seen_actions := {}
+	for id in objects.ids_at(cell):
+		var kind := objects.kind(id)
+		if Villages.is_village(kind):
+			var v := {"id": "village", "action": "village", "item": "", "target": id,
+				"text": "Dorf besuchen (%s)" % Villages.animal(kind).get("village", "Dorf"), "enabled": true, "reason": ""}
+			out.append(v)
+			continue
+		for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_FELL, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
+			if not ResourceConfig.action_fits(action, kind) or seen_actions.has(action):
+				continue
+			seen_actions[action] = true
+			var items: Array = [""]
+			if action == ResourceConfig.ACT_COLLECT:
+				items = collect_items(state, kind)
+				if items.is_empty():
+					out.append({"id": "collect", "action": action, "item": "", "target": id,
+						"text": "Sammeln", "enabled": false, "reason": "Jetzt gibt es hier nichts zu sammeln"})
+					continue
+			for item in items:
+				var text: String = ACTION_TEXT[action]
+				if item != "":
+					text += " ▸ " + ResourceConfig.ITEM_NAMES.get(item, item)
+				var e := {"id": action + ("_" + item if item != "" else ""), "action": action, "item": item,
+					"target": id, "text": text, "enabled": false, "reason": ""}
+				if not my_turn:
+					e["reason"] = not_turn
+				else:
+					var r := make_action_at(state, map, objects, cell, action, item)
+					if r.has("error"):
+						e["reason"] = r["error"]
+					else:
+						e["enabled"] = true
+				out.append(e)
+	return out
+
+
+const ACTION_TEXT := {
+	ResourceConfig.ACT_COLLECT: "Sammeln",
+	ResourceConfig.ACT_FELL: "Fällen",
+	ResourceConfig.ACT_MINE: "Abbauen",
+	ResourceConfig.ACT_FISH: "Fischen",
+}
+
+
 ## Abgeleitete Werte eines Spielers (aus seinen Attributen).
 static func steps_per_turn(state: GameState, player: int) -> int:
 	return Attributes.steps_per_turn(state.players[player])
@@ -533,7 +628,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest"]:
+	for key in ["action", "target", "kind", "name", "quest", "item"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

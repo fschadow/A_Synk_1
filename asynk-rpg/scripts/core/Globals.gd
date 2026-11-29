@@ -2,9 +2,12 @@ extends Node
 #Resource
 #class_name Globals
 
-## Faehigkeit in der Aktionsleiste. Nothing = Laufen.
+## Faehigkeit in der Aktionsleiste. Nothing = Auswahl (Feld antippen oeffnet
+## das Kontextmenue, Standard), Walk = direkt laufen (Fuesse).
 ## (Neue Werte nur hinten anhaengen, die Zahlen stehen evtl. in Szenen.)
-enum Status {Nothing,Lumber,Mine,Fish,Collect}
+enum Status {Nothing,Lumber,Mine,Fish,Collect,Walk}
+## Aktion fuer den Auswahl-Modus (kein Zug, oeffnet das Kontextmenue).
+const ACT_SELECT := "select"
 var CurStatus := Status.Nothing
 var MouseOnUI : bool
 
@@ -36,7 +39,8 @@ func action_for(status: Status) -> String:
 		Status.Lumber: return ResourceConfig.ACT_FELL
 		Status.Mine: return ResourceConfig.ACT_MINE
 		Status.Fish: return ResourceConfig.ACT_FISH
-	return ResourceConfig.ACT_WALK
+		Status.Walk: return ResourceConfig.ACT_WALK
+	return ACT_SELECT
 
 func _init() -> void:
 	CurStatus = Status.Nothing

@@ -16,6 +16,7 @@ var _village_dialog: VillageDialog
 var village_view: VillageView
 var path_preview: PathPreview
 var resource_pips: ResourcePips
+var tile_menu: TileMenu
 var _hover_cell := Vector2i(-99999, -99999)
 
 
@@ -39,6 +40,11 @@ func _ready() -> void:
 	resource_pips.name = "ResourcePips"
 	add_child(resource_pips)
 	Hud.ring_toggled.connect(resource_pips.set_show_ring)
+	tile_menu = TileMenu.new()
+	tile_menu.name = "TileMenu"
+	tile_menu.chosen.connect(_on_menu_chosen)
+	$CanvasLayer.add_child(tile_menu)
+	Session.turn_started.connect(func(_p, _s): tile_menu.close())
 	path_preview = PathPreview.new()
 	path_preview.name = "PathPreview"
 	add_child(path_preview)
@@ -75,7 +81,7 @@ func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
 
 ## Maus ueber der Karte (PC): im Laufmodus den Weg dorthin vorschauen.
 func _on_hover(screen_pos: Vector2) -> void:
-	if Glob.CurStatus != Glob.Status.Nothing or Session.state == null \
+	if Glob.CurStatus != Glob.Status.Walk or Session.state == null \
 			or not Net.controls(Session.state.current_player) or Ui.covers(screen_pos) or Hud.covers(screen_pos):
 		return
 	var cell := _screen_to_cell(screen_pos)
@@ -111,15 +117,28 @@ func _walk_tap(cell: Vector2i) -> void:
 
 
 func _on_tap(screen_pos: Vector2) -> void:
+	if tile_menu.covers(screen_pos):
+		return
+	if tile_menu.visible:
+		# Tipp neben das Menue schliesst es nur.
+		tile_menu.close()
+		path_preview.clear()
+		return
 	if Ui.covers(screen_pos) or Hud.covers(screen_pos) or _any_unit_moving():
 		return
 	var cell := _screen_to_cell(screen_pos)
+	if Glob.CurStatus == Glob.Status.Nothing:
+		open_tile_menu(cell, screen_pos)
+		return
 	# Tippen auf ein Tier-Dorf oeffnet den Dialog (egal welche Faehigkeit).
 	for id in Session.objects.ids_at(cell):
 		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE:
 			_village_dialog.open(id)
 			return
 	var action: String = Glob.action_for(Glob.CurStatus)
+	if action == ResourceConfig.ACT_COLLECT:
+		_quick_collect(cell, screen_pos)
+		return
 	if action == ResourceConfig.ACT_FELL:
 		# Erst pruefen, ob Faellen ueberhaupt ginge, dann nachfragen.
 		var plan := GameRules.make_action_at(Session.state, Session.map, Session.objects, cell, action)
@@ -133,6 +152,52 @@ func _on_tap(screen_pos: Vector2) -> void:
 		_walk_tap(cell)
 		return
 	Session.request_action(cell, action)
+
+
+## Auswahl-Modus: Kontextmenue mit allen Aktionen auf dem Feld.
+func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
+	var st := Session.state
+	if st == null or not Session.map.is_walkable(cell):
+		return
+	var who := ResourcePips.viewer(st)
+	var entries := GameRules.actions_at(st, Session.map, Session.objects, who, cell)
+	if entries.is_empty() and cell == st.players[who]["pos"]:
+		return
+	var title: String = Terrain.NAMES.get(Session.map.kind_at(cell), "")
+	tile_menu.open(entries, cell, screen_pos, title)
+	if who == st.current_player and Session.map.is_walkable(cell) and cell != st.current()["pos"]:
+		path_preview.show_route(cell)
+
+
+## Schnellwahl "Sammeln": bei nur einer Sorte direkt, sonst Sorten-Menue.
+func _quick_collect(cell: Vector2i, screen_pos: Vector2) -> void:
+	var st := Session.state
+	var entries := []
+	for e in GameRules.actions_at(st, Session.map, Session.objects, st.current_player, cell):
+		if e["action"] == ResourceConfig.ACT_COLLECT:
+			entries.append(e)
+	if entries.size() > 1:
+		tile_menu.open(entries, cell, screen_pos, "Was sammeln?")
+		return
+	var item: String = entries[0]["item"] if entries.size() == 1 else ""
+	Session.request_action(cell, ResourceConfig.ACT_COLLECT, item)
+
+
+func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
+	path_preview.clear()
+	match entry["action"]:
+		"village":
+			_village_dialog.open(entry["target"])
+		ResourceConfig.ACT_WALK:
+			if not GameRules.make_move_to(Session.state, Session.map, cell).is_empty():
+				Session.request_move_to(cell)
+			else:
+				Session.request_route(cell)
+		ResourceConfig.ACT_FELL:
+			_pending_fell = cell
+			_fell_dialog.popup_centered()
+		_:
+			Session.request_action(cell, entry["action"], entry.get("item", ""))
 
 
 func _any_unit_moving() -> bool:

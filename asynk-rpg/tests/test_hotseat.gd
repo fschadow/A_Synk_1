@@ -55,7 +55,9 @@ func _ready() -> void:
 	# --- Tippen auf die Karte mit "Laufen" (frueher kaputt: ohne Faehigkeit keine Bewegung) ---
 	hud._overlay.visible = false
 	var ui = world.get_node("CanvasLayer/inGameUi")
-	check(Glob.CurStatus == Glob.Status.Nothing, "Laufen ist zu Beginn gewaehlt")
+	check(Glob.CurStatus == Glob.Status.Nothing, "Auswahl ist zu Beginn gewaehlt")
+	ui._buttons[Glob.Status.Walk].button_pressed = true
+	check(Glob.CurStatus == Glob.Status.Walk, "Fuesse-Knopf waehlt direktes Laufen")
 	var from: Vector2i = s.players[0]["pos"]
 	var tap_target := from
 	for o in HexMap.NEIGHBOR_OFFSETS:
@@ -134,8 +136,39 @@ func _ready() -> void:
 		check(s.players[s.current_player]["quests"].has(q["id"]), "Auftrag erledigt")
 		dlg.close()
 
+	# --- Auswahl-Modus: Tipp aufs Feld oeffnet das Kontextmenue ---
+	ui._buttons[Glob.Status.Nothing].button_pressed = true
+	var sel_me := s.current()
+	var sel_target: Vector2i = sel_me["pos"]
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		var c: Vector2i = sel_me["pos"] + o
+		if session.map.is_walkable(c) and not s.occupied_cells(s.current_player).has(c) \
+				and GameRules.step_cost(s, session.map, c) == 1:
+			sel_target = c
+			break
+	sel_me["steps_left"] = 4
+	var sel_screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(sel_target))
+	world._on_tap(sel_screen)
+	check(world.tile_menu.visible, "Auswahl: Kontextmenue offen")
+	check(sel_me["pos"] != sel_target, "Auswahl: Tipp allein laeuft nicht")
+	check(world.tile_menu.choose("walk"), "Kontextmenue hat 'Hinlaufen'")
+	check(sel_me["pos"] == sel_target and not world.tile_menu.visible, "Hinlaufen aus dem Menue")
+	await get_tree().create_timer(0.6).timeout
+	# Tipp neben ein offenes Menue schliesst es nur (ohne zu laufen)
+	var back_cell: Vector2i = sel_me["pos"]
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		var c: Vector2i = sel_me["pos"] + o
+		if session.map.is_walkable(c) and not s.occupied_cells(s.current_player).has(c):
+			back_cell = c
+			break
+	world._on_tap(world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(back_cell)))
+	check(world.tile_menu.visible, "Menue fuer ein anderes Feld offen")
+	var pos_menu: Vector2i = sel_me["pos"]
+	world._on_tap(Vector2(5, 300))
+	check(not world.tile_menu.visible and sel_me["pos"] == pos_menu, "Tipp daneben schliesst das Menue nur")
+
 	# --- Wegvorschau: fernes Ziel antippen (Vorschau), nochmal tippen (losgehen + Ziel merken) ---
-	Glob.CurStatus = Glob.Status.Nothing
+	ui._buttons[Glob.Status.Walk].button_pressed = true
 	var me := s.current()
 	var cost := GameRules.cost_func(s, session.map)
 	var far_cells := session.map.reachable(me["pos"], s.occupied_cells(s.current_player), 14, cost)
@@ -185,7 +218,7 @@ func _ready() -> void:
 	check(cam.zoom.is_equal_approx(start_zoom), "Zur Figur: Zoom ist zurueckgesetzt")
 
 	# --- Aktionsleiste: Umschalten haengt nicht ---
-	for st in [Glob.Status.Mine, Glob.Status.Collect, Glob.Status.Mine, Glob.Status.Nothing, Glob.Status.Fish]:
+	for st in [Glob.Status.Mine, Glob.Status.Collect, Glob.Status.Walk, Glob.Status.Mine, Glob.Status.Nothing, Glob.Status.Fish]:
 		ui._buttons[st].button_pressed = true
 		var pressed := 0
 		for b in ui._buttons.values():

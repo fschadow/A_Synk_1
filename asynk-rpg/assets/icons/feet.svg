@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- Zwei Fussabdruecke (eigene Zeichnung, Platzhalter fuer "direkt laufen") -->
+  <g fill="#f3e6c4" stroke="#5a3b22" stroke-width="1.5">
+    <ellipse cx="13" cy="24" rx="5" ry="8"/>
+    <circle cx="9.5" cy="13.5" r="1.8"/>
+    <circle cx="12.5" cy="12.2" r="1.8"/>
+    <circle cx="15.8" cy="13" r="1.7"/>
+    <ellipse cx="27" cy="17" rx="5" ry="8"/>
+    <circle cx="23.5" cy="6.5" r="1.8"/>
+    <circle cx="26.5" cy="5.2" r="1.8"/>
+    <circle cx="29.8" cy="6" r="1.7"/>
+  </g>
+</svg>
