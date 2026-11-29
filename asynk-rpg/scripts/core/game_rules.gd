@@ -303,6 +303,8 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			var me := state.players[m["player"]]
 			me["pos"] = _cell(m["path"][-1])
 			me["steps_left"] -= int(m["cost"]) if m.has("cost") else m["path"].size()
+			for raw in m["path"]:
+				discover(state, m["player"], _cell(raw))
 			if me.get("goal") != null and me["goal"] == me["pos"]:
 				me["goal"] = null  # Ziel erreicht
 		TYPE_SET_GOAL:
@@ -327,7 +329,10 @@ static func apply(state: GameState, move: Dictionary) -> void:
 				"quests": [],
 				"attr": Attributes.defaults(),
 				"goal": null,
+				"explored": {},
+				"seen": {},
 			})
+			discover(state, state.players.size() - 1, _cell(m["pos"]))
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
 			state.current_player = (state.current_player + 1) % state.players.size()
@@ -431,6 +436,60 @@ static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) ->
 	if moves.is_empty():
 		return {"error": "Keine Schritte mehr – nächste Runde weiter"}
 	return {"moves": moves, "turns": plan["turns"]}
+
+
+## Ist ein Modus-Feature an? (Phase 1 baut die Modi aus; bis dahin alles aus,
+## was nicht in settings["features"] steht.)
+static func has_feature(state: GameState, feature: String) -> bool:
+	return bool(state.settings.get("features", {}).get(feature, false))
+
+
+## Spieler steht auf cell: Felder in Erkundungsweite merken (Ressourcen
+## erkannt) und mit Nebel auch die Felder in Sichtweite.
+static func discover(state: GameState, player: int, cell: Vector2i) -> void:
+	var p := state.players[player]
+	var explored: Dictionary = p["explored"]
+	for c in HexMap.cells_within(cell, Attributes.explore_range(p)):
+		explored[c] = true
+	if has_feature(state, "fog"):
+		var seen: Dictionary = p["seen"]
+		for c in HexMap.cells_within(cell, Attributes.sight_range(p)):
+			seen[c] = true
+
+
+static func is_explored(state: GameState, player: int, cell: Vector2i) -> bool:
+	return state.players[player]["explored"].has(cell)
+
+
+## Liegt das Feld gerade in Erkundungsweite (aktueller Bestand sichtbar)?
+static func in_explore_range(state: GameState, player: int, cell: Vector2i) -> bool:
+	var p := state.players[player]
+	return HexMap.distance(p["pos"], cell) <= Attributes.explore_range(p)
+
+
+## Was ein Objekt fuer die Anzeige ist: "wood", "stone", "fish" oder "".
+static func resource_icon(kind: String) -> String:
+	if ResourceConfig.is_tree(kind):
+		return "wood"
+	if kind == ResourceConfig.KIND_STONE:
+		return "stone"
+	if kind == ResourceConfig.KIND_PUDDLE or Terrain.is_water(kind):
+		return "fish"
+	return ""
+
+
+## Was der Spieler ueber dieses Objekt weiss (fuer die Ressourcen-Pips).
+## {} = nichts, sonst {"icon", "max", "filled", "known"} (known = aktueller Bestand bekannt).
+static func resource_info(state: GameState, player: int, id: String, kind: String) -> Dictionary:
+	var icon := resource_icon(kind)
+	if icon == "" or state.is_gone(id):
+		return {}
+	var cell := WorldObjects.id_cell(id)
+	var near := in_explore_range(state, player, cell)
+	if not near and (icon == "fish" and kind != ResourceConfig.KIND_PUDDLE or not is_explored(state, player, cell)):
+		return {}
+	var full := ResourceConfig.stock(kind)
+	return {"icon": icon, "max": full, "filled": state.resource_amount(id, kind) if near else 0, "known": near}
 
 
 ## Abgeleitete Werte eines Spielers (aus seinen Attributen).

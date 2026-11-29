@@ -106,6 +106,6 @@ func _draw_hex(center: Vector2, color: Color) -> void:
 	var size := Vector2(_session.terrain.tile_set.tile_size) * 0.5
 	var pts := PackedVector2Array()
 	for k in 7:
-		var a := deg_to_rad(60.0 * k + 30.0)
+		var a := deg_to_rad(60.0 * k)  # flache Sechsecke (Offset-Achse vertikal)
 		pts.append(center + Vector2(cos(a) * size.x, sin(a) * size.y))
 	draw_polyline(pts, color, 3.0, true)

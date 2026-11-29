@@ -165,6 +165,12 @@ func _ready() -> void:
 	session.request_clear_goal()
 	check(s.players[goal_player].get("goal") == null and not hud._goal_box.visible, "Ziel geloescht")
 
+	# --- Ressourcen-Pips und Erkundungsring ---
+	check(world.resource_pips != null and world.resource_pips.show_ring, "Pips-Ebene mit Erkundungsring")
+	hud.ring_toggled.emit(false)
+	check(not world.resource_pips.show_ring, "Erkundungsring abschaltbar")
+	hud.ring_toggled.emit(true)
+
 	var bar = world.get_node("CanvasLayer/ResourceBar")
 	check(bar._values[ResourceConfig.HOLZ].text == str(ResourceConfig.FELL_WOOD), "Rohstoffleiste zeigt das Holz")
 

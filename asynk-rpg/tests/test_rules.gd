@@ -25,6 +25,8 @@ func _init() -> void:
 	test_ui_scale()
 	test_attributes()
 	test_routes()
+	test_exploration()
+	test_resource_pips()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -650,3 +652,75 @@ func test_routes() -> void:
 	s5.players[0]["goal"] = target
 	var ai := SimpleAI.next_moves(s5, m, WorldObjects.from_dict({}))
 	check(not ai.is_empty() and ai[-1]["type"] == GameRules.TYPE_MOVE, "KI laeuft Richtung Ziel")
+
+
+func test_exploration() -> void:
+	# Hex-Abstand passt zu den Nachbarn
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		check(HexMap.distance(Vector2i(3, 3), Vector2i(3, 3) + o) == 1, "Nachbar hat Abstand 1")
+	check(HexMap.distance(Vector2i(0, 0), Vector2i(2, 2)) == 2 and HexMap.distance(Vector2i(0, 0), Vector2i(2, -1)) == 3, "Abstand diagonal")
+	check(HexMap.cells_within(Vector2i(5, 5), 1).size() == 7 and HexMap.cells_within(Vector2i(5, 5), 2).size() == 19, "Umkreis 1 = 7, 2 = 19 Felder")
+	var m := long_map()
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var start := s.duplicate_state()
+	var r := Attributes.explore_range(s.players[0])
+	check(GameRules.is_explored(s, 0, Vector2i(0, 1)) and GameRules.is_explored(s, 0, Vector2i(2, 1)), "Start: Umgebung erkundet")
+	check(not GameRules.is_explored(s, 0, Vector2i(5, 1)), "Ferne Felder unbekannt")
+	var before: int = s.players[0]["explored"].size()
+	var mv := GameRules.make_move_to(s, m, Vector2i(4, 1))
+	GameRules.apply(s, mv)
+	check(s.players[0]["explored"].size() > before, "Erkundung waechst beim Laufen")
+	check(GameRules.is_explored(s, 0, Vector2i(6, 1)) and not GameRules.is_explored(s, 0, Vector2i(7, 1)), "Nur im Radius %d" % r)
+	var ok := true
+	for c in s.players[0]["explored"]:
+		var near := false
+		for pos in [Vector2i(0, 1)] + GameRules.path_cells(mv):
+			if HexMap.distance(pos, c) <= r:
+				near = true
+		if not near:
+			ok = false
+	check(ok, "Alle erkundeten Felder lagen im Radius eines besuchten Feldes")
+	check(GameRules.in_explore_range(s, 0, Vector2i(5, 1)) and not GameRules.in_explore_range(s, 0, Vector2i(1, 1)), "Aktuelle Erkundungsweite")
+	check(not s.players[1]["explored"].has(Vector2i(4, 1)), "Spieler 2 hat eigene Erkundung")
+	# Speichern/Laden und Replay ergeben dieselbe Menge
+	var back := GameState.from_json(s.to_json())
+	check(back.players[0]["explored"].keys().size() == s.players[0]["explored"].size(), "Erkundung im Spielstand")
+	var rep := start.duplicate_state()
+	check(GameRules.replay(rep, m, s.history) == "", "Replay ok")
+	check(rep.players[0]["explored"].keys() == s.players[0]["explored"].keys(), "Replay ergibt dieselbe Erkundung")
+	# Nebel nur mit Feature
+	check(s.players[0]["seen"].is_empty(), "Ohne Nebel-Feature keine Sicht-Felder")
+	var fog := GameState.new_game(["A"], [Vector2i(0, 1)], 4, "t", {"features": {"fog": true}})
+	check(fog.players[0]["seen"].size() == HexMap.cells_within(Vector2i(0, 1), 4).size(), "Nebel: Sichtweite 4 aufgedeckt")
+	# Alter Spielstand ohne explored
+	var old := s.to_dict()
+	for op in old["players"]:
+		op.erase("explored")
+	var mig := GameState.from_dict(old)
+	check(GameRules.is_explored(mig, 0, mig.players[0]["pos"]), "Alter Stand: Erkundung ab aktueller Position")
+	# Join erkundet seine Startumgebung
+	var j := GameRules.make_join(s, "Mia", Vector2i(8, 2))
+	GameRules.apply(s, j)
+	check(GameRules.is_explored(s, 2, Vector2i(8, 2)), "Neuer Spieler kennt seine Umgebung")
+
+
+func test_resource_pips() -> void:
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var near_tree := WorldObjects.make_id(Vector2i(1, 1), WorldObjects.SLOT_LEFT)
+	var far_tree := WorldObjects.make_id(Vector2i(8, 1), WorldObjects.SLOT_LEFT)
+	var tk := ResourceConfig.KIND_TREE_APPLE
+	s.resources[near_tree] = {"amount": 1, "since": 1, "gone": false}
+	var i1 := GameRules.resource_info(s, 0, near_tree, tk)
+	check(i1["known"] and i1["filled"] == 1 and i1["max"] == ResourceConfig.stock(tk), "In Erkundungsweite: aktueller Bestand (1 von 3)")
+	check(GameRules.resource_info(s, 0, far_tree, tk).is_empty(), "Nie erkundet: nichts")
+	# Weglaufen: Baum bleibt bekannt, aber nur mit Hoechstmenge
+	s.players[0]["pos"] = Vector2i(6, 1)
+	var i2 := GameRules.resource_info(s, 0, near_tree, tk)
+	check(not i2.is_empty() and not i2["known"] and i2["max"] == 3, "Erkundet, ausser Reichweite: graue Pips mit Maximum")
+	check(GameRules.resource_info(s, 1, near_tree, tk).is_empty(), "Anderer Spieler kennt den Baum nicht")
+	var water := WorldObjects.make_id(Vector2i(0, 0), WorldObjects.SLOT_WATER)
+	check(GameRules.resource_info(s, 0, water, Terrain.LAKE).is_empty(), "Fischgrund ausser Reichweite: nichts")
+	s.players[0]["pos"] = Vector2i(0, 1)
+	check(GameRules.resource_info(s, 0, water, Terrain.LAKE)["icon"] == "fish", "Fischgrund in Reichweite: Fisch")
+	s.resources[near_tree] = {"amount": 0, "since": 1, "gone": true}
+	check(GameRules.resource_info(s, 0, near_tree, tk).is_empty(), "Gefaellter Baum: nichts")

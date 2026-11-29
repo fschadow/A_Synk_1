@@ -15,6 +15,7 @@ var _cam_tween: Tween
 var _village_dialog: VillageDialog
 var village_view: VillageView
 var path_preview: PathPreview
+var resource_pips: ResourcePips
 var _hover_cell := Vector2i(-99999, -99999)
 
 
@@ -34,6 +35,10 @@ func _ready() -> void:
 	village_view = VillageView.new()
 	village_view.name = "VillageView"
 	add_child(village_view)
+	resource_pips = ResourcePips.new()
+	resource_pips.name = "ResourcePips"
+	add_child(resource_pips)
+	Hud.ring_toggled.connect(resource_pips.set_show_ring)
 	path_preview = PathPreview.new()
 	path_preview.name = "PathPreview"
 	add_child(path_preview)

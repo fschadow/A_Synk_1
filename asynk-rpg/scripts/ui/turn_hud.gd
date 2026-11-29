@@ -9,6 +9,8 @@ extends Control
 
 ## "Zur Figur" gedrueckt: die Welt soll die Kamera auf die aktive Figur setzen.
 signal focus_requested
+## Schalter "Erkundungsweite" (Ring um die Figur) umgelegt.
+signal ring_toggled(on: bool)
 
 var _session: GameSession
 var _info: Label
@@ -102,6 +104,12 @@ func _build() -> void:
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(focus))
+	var ring := CheckButton.new()
+	ring.text = "Erkundungsweite"
+	ring.button_pressed = true
+	ring.toggled.connect(func(on): ring_toggled.emit(on))
+	ring.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(ring))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true

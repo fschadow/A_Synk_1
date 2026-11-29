@@ -19,7 +19,9 @@ var round_number: int = 1
 var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
 ##                 "inv": {item: int}, "quests": [id], "attr": {name: 1..5},
-##                 "goal": Vector2i oder null (Ziel ueber mehrere Runden)}
+##                 "goal": Vector2i oder null (Ziel ueber mehrere Runden),
+##                 "explored": {Vector2i: true} Felder, deren Ressourcen der Spieler kennt,
+##                 "seen": {Vector2i: true} aufgedeckte Felder (nur mit Feature "fog")}
 ## (siehe ResourceConfig.ITEMS, Attributes)
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
@@ -46,7 +48,11 @@ static func new_game(names: Array, start_cells: Array, steps_per_turn: int, p_ma
 			"quests": [],
 			"attr": Attributes.defaults(),
 			"goal": null,
+			"explored": {},
+			"seen": {},
 		})
+	for i in s.players.size():
+		GameRules.discover(s, i, s.players[i]["pos"])
 	return s
 
 
@@ -111,6 +117,8 @@ func to_dict() -> Dictionary:
 			"quests": p.get("quests", []).duplicate(),
 			"attr": Attributes.read(p.get("attr")),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
+			"explored": _cells_to_flat(p.get("explored", {})),
+			"seen": _cells_to_flat(p.get("seen", {})),
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -141,7 +149,14 @@ static func from_dict(d: Dictionary) -> GameState:
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"attr": Attributes.read(p.get("attr")),
 			"goal": _read_cell(p.get("goal")),
+			"explored": _flat_to_cells(p.get("explored")),
+			"seen": _flat_to_cells(p.get("seen")),
 		})
+	# Aeltere Staende ohne Erkundung: ab der aktuellen Position.
+	for i in s.players.size():
+		var raw_p: Dictionary = d["players"][i]
+		if not raw_p.has("explored"):
+			GameRules.discover(s, i, s.players[i]["pos"])
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
 		var r: Dictionary = res[id]
@@ -153,6 +168,23 @@ static func from_dict(d: Dictionary) -> GameState:
 	for m in d.get("history", []):
 		s.history.append(GameRules.normalize_move(m))
 	return s
+
+
+## Feldmenge kompakt als [x0, y0, x1, y1, ...] (Spielstand/Netz).
+static func _cells_to_flat(cells: Dictionary) -> Array:
+	var out := []
+	for c in cells:
+		out.append(c.x)
+		out.append(c.y)
+	return out
+
+
+static func _flat_to_cells(raw) -> Dictionary:
+	var out := {}
+	if raw is Array:
+		for i in range(0, raw.size() - 1, 2):
+			out[Vector2i(int(raw[i]), int(raw[i + 1]))] = true
+	return out
 
 
 static func _read_cell(raw) -> Variant:
