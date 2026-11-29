@@ -1,5 +1,6 @@
 extends Control
-## Aktionsleiste unten: Laufen, Sammeln, Holz (faellen), Mine, Fisch.
+## Aktionsleiste unten: Auswahl (Feld antippen -> Kontextmenue), Laufen
+## (Fuesse), Sammeln, Holz (faellen), Mine, Fisch.
 ## Die Knoepfe sind Umschalter in einer ButtonGroup, es ist also immer genau
 ## einer aktiv. "Aktiv" wird ueber den pressed-Stil angezeigt (helles Icon),
 ## nicht mehr durch Tauschen von Texturen, das auf dem Handy haengen blieb.
@@ -7,6 +8,7 @@ extends Control
 signal ability_changed(status: Glob.Status)
 
 const SHEET := preload("res://assets/ui/Sprite sheet for Basic Pack.png")
+const FEET := preload("res://assets/icons/feet.svg")
 
 ## Status -> [Icon inaktiv (braun), Icon aktiv (hell)] im UI-Spritesheet.
 ## Sammeln hat noch kein eigenes Icon und nutzt vorerst die Giesskanne.
@@ -18,7 +20,8 @@ const ICONS := {
 	Glob.Status.Fish: [Rect2(678, 37, 20, 21), Rect2(583, 37, 18, 21)],
 }
 const TOOLTIPS := {
-	Glob.Status.Nothing: "Laufen",
+	Glob.Status.Nothing: "Auswahl: Feld antippen zeigt alle Aktionen",
+	Glob.Status.Walk: "Direkt laufen",
 	Glob.Status.Collect: "Sammeln (Äste, Obst, Laub)",
 	Glob.Status.Lumber: "Baum fällen (Holz)",
 	Glob.Status.Mine: "Steine abbauen",
@@ -47,6 +50,18 @@ func _ready() -> void:
 	_row.add_child(collect)
 	_row.move_child(collect, %Nothing_Button.get_index() + 1)
 	_buttons[Glob.Status.Collect] = collect
+	# Fuesse = direkt laufen, direkt hinter "Auswahl".
+	var walk := Button.new()
+	walk.name = "Walk_Button"
+	walk.custom_minimum_size = %Nothing_Button.custom_minimum_size
+	walk.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	walk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	walk.icon = FEET
+	walk.expand_icon = true
+	walk.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_row.add_child(walk)
+	_row.move_child(walk, %Nothing_Button.get_index() + 1)
+	_buttons[Glob.Status.Walk] = walk
 
 	for status in _buttons:
 		var b: Button = _buttons[status]
@@ -54,8 +69,16 @@ func _ready() -> void:
 		b.button_group = _group
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = TOOLTIPS[status]
-		var off := _style(ICONS[status][0])
-		var on := _style(ICONS[status][1])
+		var off: StyleBox
+		var on: StyleBox
+		if ICONS.has(status):
+			off = _style(ICONS[status][0])
+			on = _style(ICONS[status][1])
+		else:
+			off = MenuStyle.button_style(Color("6b4a2f"))
+			on = MenuStyle.button_style(Color("d9c08a"))
+			for sb in [off, on]:
+				sb.set_content_margin_all(4)
 		b.add_theme_stylebox_override("normal", off)
 		b.add_theme_stylebox_override("hover", off)
 		b.add_theme_stylebox_override("pressed", on)

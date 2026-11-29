@@ -26,6 +26,13 @@ func _buttons(root: Node) -> Dictionary:
 	return out
 
 
+func _visible_button(root: Node, text: String) -> Button:
+	for btn in root.find_children("*", "Button", true, false):
+		if btn.text == text and btn.is_visible_in_tree():
+			return btn
+	return null
+
+
 func _wait_for_scene(path: String) -> Node:
 	for i in 60:
 		await get_tree().process_frame
@@ -53,6 +60,8 @@ func _run() -> void:
 	SaveStore.dir = "user://test_saves_menu"
 	SaveStore.clear_all()
 	var old_season = Net.load_setting("season_length", Net.DEFAULT_SEASON_LENGTH)
+	var old_mode = Net.load_setting("mode", GameModes.FREI)
+	var old_mode_options = Net.load_setting("mode_options", {})
 
 	# 1. Menue ohne Spielstand: "Weiterspielen" und "Spiel laden" ausgeblendet.
 	get_tree().change_scene_to_file(Glob.MENU_SCENE)
@@ -63,9 +72,29 @@ func _run() -> void:
 		check(b.has(t), "Button fehlt: " + t)
 	check(not b["Weiterspielen"].visible and not b["Spiel laden"].visible, "Weiterspielen/Laden sichtbar ohne Spielstand")
 	b["Google Drive verbinden"].pressed.emit()
-	check(b["Zurück"].is_visible_in_tree(), "Drive-Seite nicht sichtbar")
-	b["Zurück"].pressed.emit()
+	var back := _visible_button(menu, "Zurück")
+	check(back != null, "Drive-Seite nicht sichtbar")
+	if back:
+		back.pressed.emit()
 	check(b["Neues Spiel"].is_visible_in_tree(), "Zurueck zur Hauptseite klappt nicht")
+	# Einstellungen: Groesse der Oberflaeche einstellen (wird gespeichert)
+	var old_scale: float = UiScale.user_factor
+	b["Einstellungen"].pressed.emit()
+	check(b.has("Größer") and b["Größer"].is_visible_in_tree(), "Einstellungsseite nicht sichtbar")
+	UiScale.set_user_factor(1.0)
+	b["Größer"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 1.15), "Größer -> 115 %")
+	var cfg := ConfigFile.new()
+	cfg.load(UiScale.SETTINGS)
+	check(is_equal_approx(float(cfg.get_value("ui", "scale", 0.0)), 1.15), "Stufe in settings.cfg gespeichert")
+	b["Kleiner"].pressed.emit()
+	b["Kleiner"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 0.9), "Kleiner -> 90 %")
+	UiScale.set_user_factor(old_scale)
+	back = _visible_button(menu, "Zurück")
+	if back:
+		back.pressed.emit()
+	check(b["Neues Spiel"].is_visible_in_tree(), "Zurueck aus den Einstellungen klappt nicht")
 
 	# 2. Neues Spiel -> lokale Lobby
 	b["Neues Spiel"].pressed.emit()
@@ -75,6 +104,17 @@ func _run() -> void:
 	Net.add_local_player("Ben")
 	Net.add_ai_player()
 	Net.set_season_length(5)
+	# Spielmodus ueber die Lobby-Oberflaeche waehlen: Punkte-Rennen, 10 Runden
+	var mode_opt: OptionButton = lobby_menu._mode_option
+	mode_opt.select(GameModes.ORDER.find(GameModes.RENNEN))
+	mode_opt.item_selected.emit(GameModes.ORDER.find(GameModes.RENNEN))
+	check(Net.game_mode() == GameModes.RENNEN, "Lobby: Modus Punkte-Rennen gewaehlt")
+	var limit_opt: OptionButton = lobby_menu._limit_option
+	limit_opt.item_selected.emit(GameModes.ROUND_LIMITS.find(10))
+	check(int(Net.mode_options()["round_limit"]) == 10, "Lobby: Rundenlimit 10")
+	lobby_menu._combat_check.toggled.emit(true)
+	check(bool(Net.mode_options()["combat"]), "Lobby: Kampf eingeschaltet")
+	lobby_menu._combat_check.toggled.emit(false)
 	check(Net.players().size() == 3 and Net.is_ai(2), "Lobby: 2 Menschen + 1 KI")
 	b = _buttons(lobby_menu)
 	check(b.has("Spiel starten") and not b["Spiel starten"].disabled, "Start-Knopf aktiv")
@@ -90,6 +130,8 @@ func _run() -> void:
 		return
 	var s := session.state
 	check(s.players.size() == 3 and s.round_number == 1, "Neues Spiel: 3 Spieler, Runde 1")
+	check(s.settings.get("mode") == GameModes.RENNEN and int(s.settings["win"]["rounds"]) == 10, "Modus-Auswahl steht in den Settings")
+	check(not GameRules.has_feature(s, "combat"), "Kampf aus")
 	check(Net.controls(0) and Net.controls(1) and not Net.controls(2), "Hotseat: beide Menschen hier, KI nicht")
 	check(session.request_end_turn(), "Spieler 1 beendet")
 	check(session.request_end_turn(), "Spieler 2 (Hotseat) beendet")
@@ -120,6 +162,8 @@ func _run() -> void:
 	check(not SaveStore.has_any(), "Spielstand geloescht")
 
 	Net.save_setting("season_length", old_season)
+	Net.save_setting("mode", old_mode)
+	Net.save_setting("mode_options", old_mode_options)
 	_finish()
 
 

@@ -15,6 +15,8 @@ signal turn_started(player_index: int, state: GameState)
 signal move_rejected(reason: String)
 ## Eine Karte wurde erzeugt (MapGen-Ergebnis); kommt vor game_started.
 signal map_ready(gen: Dictionary)
+## Spiel vorbei (siehe GameRules.check_winner), einmal pro Spiel.
+signal game_over(result: Dictionary)
 
 const GROUP := "game_session"
 
@@ -65,8 +67,10 @@ func _start() -> void:
 	else:
 		new_game()
 		return
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 func new_game(names: Array = player_names) -> void:
@@ -77,8 +81,10 @@ func new_game(names: Array = player_names) -> void:
 		scene_file_path_or_name(), settings, chars)
 	_register_villages(state)
 	_save()
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 ## LAN: Client bekommt den Stand vom Host, der Host setzt ein gespeichertes
@@ -106,7 +112,9 @@ func new_game_settings() -> Dictionary:
 	map_settings.merge(Net.lobby.get("map", {}), true)
 	if int(map_settings.get("seed", 0)) == 0:
 		map_settings["seed"] = randi_range(1, 999999)
-	return {"season_length": Net.season_length(), "map": map_settings}
+	var s := GameModes.settings_for(Net.game_mode(), Net.mode_options(), Net.season_length())
+	s["map"] = map_settings
+	return s
 
 
 ## Karte zu den Einstellungen aufbauen: gemalte Karte der Szene oder
@@ -152,8 +160,10 @@ func load_state(s: GameState) -> void:
 	if state.villages.is_empty():
 		_register_villages(state)
 	_save()
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 ## Freies Startfeld fuer einen neu einsteigenden Spieler.
@@ -206,14 +216,39 @@ func request_move_to(cell: Vector2i) -> bool:
 	return _request([move])
 
 
+## Zu einem (evtl. fernen) Ziel laufen: so weit es in diesem Zug geht, das
+## Ziel wird fuer die naechsten Runden gemerkt (set_goal).
+func request_route(cell: Vector2i) -> bool:
+	if not _may_act():
+		return false
+	var r := GameRules.make_route_moves(state, map, cell)
+	if r.has("error"):
+		move_rejected.emit(r["error"])
+		return false
+	return _request(r["moves"])
+
+
+## Zum gemerkten Ziel weiterlaufen (Knopf "Loslaufen").
+func request_continue_goal() -> bool:
+	if state == null or state.current().get("goal") == null:
+		return false
+	return request_route(state.current()["goal"])
+
+
+func request_clear_goal() -> bool:
+	if not _may_act() or state.current().get("goal") == null:
+		return false
+	return _request([GameRules.make_set_goal(state, null)])
+
+
 ## Mit gewaehlter Faehigkeit auf ein Feld getippt: hinlaufen (falls noetig)
 ## und dort abbauen. ACT_WALK ist normales Laufen.
-func request_action(cell: Vector2i, action: String) -> bool:
+func request_action(cell: Vector2i, action: String, item: String = "") -> bool:
 	if action == ResourceConfig.ACT_WALK:
 		return request_move_to(cell)
 	if not _may_act():
 		return false
-	var plan := GameRules.make_action_at(state, map, objects, cell, action)
+	var plan := GameRules.make_action_at(state, map, objects, cell, action, item)
 	if plan.has("error"):
 		move_rejected.emit(plan["error"])
 		return false
@@ -344,6 +379,20 @@ func _apply(move: Dictionary) -> void:
 	move_applied.emit(state.history[-1], state)
 	if state.current_player != before_player:
 		turn_started.emit(state.current_player, state)
+	check_game_over()
+
+
+var _over_emitted := false
+
+
+## Meldet game_over, sobald das Spiel vorbei ist (auch nach dem Laden).
+func check_game_over() -> void:
+	if state == null or _over_emitted:
+		return
+	var res := GameRules.check_winner(state)
+	if res["over"]:
+		_over_emitted = true
+		game_over.emit(res)
 
 
 ## true, wenn der alte Einzel-Spielstand existiert (Szene ohne Lobby gestartet).

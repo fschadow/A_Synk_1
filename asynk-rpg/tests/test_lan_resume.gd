@@ -7,6 +7,9 @@ extends Node
 ##   dann als neuer Spieler "Neu" ein.
 ## Danach startet der Host: 3 Spieler, jeder steuert den richtigen.
 
+## So viele Zuege bekommt der gespeicherte Stand zusaetzlich (grosse Nachricht).
+const BIG_HISTORY := 3000
+
 var _failures := 0
 var _role := ""
 
@@ -58,6 +61,10 @@ func _host() -> void:
 	check(await wait_until(func(): return state() != null, 10.0), "Lokales Spiel gestartet")
 	var id: String = Net.lobby["id"]
 	Net.players()[1]["orig"] = "test-orig"
+	# Langer Spielverlauf: der Stand (> 64 KB) muss durch den WebSocket-Puffer passen.
+	for i in BIG_HISTORY:
+		state().history.append({"type": "move", "player": 0, "round": 0,
+			"path": [[1, 1], [1, 2], [1, 3], [1, 4]]})
 	Net.session.request_end_turn()  # etwas Spielverlauf
 	Net.leave()
 	await get_tree().process_frame
@@ -110,6 +117,7 @@ func _sub() -> void:
 	if state() == null:
 		return
 	var s := state()
+	check(s.history.size() > BIG_HISTORY, "Grosser Spielstand komplett angekommen (%d Zuege)" % s.history.size())
 	check(s.players.size() == 3 and Net.controls(2) and not Net.controls(1), "sub steuert nur 'Neu'")
 	check(await wait_until(func(): return s.current_player == 2, 15.0), "'Neu' ist dran")
 	check(Net.session.request_end_turn(), "'Neu' beendet den Zug")
@@ -124,6 +132,7 @@ func _orig() -> void:
 	if state() == null:
 		return
 	var s := state()
+	check(s.history.size() > BIG_HISTORY, "Grosser Spielstand komplett angekommen (%d Zuege)" % s.history.size())
 	check(Net.controls(1) and not Net.controls(2), "orig steuert Cli")
 	check(await wait_until(func(): return s.current_player == 1, 10.0), "Cli ist dran")
 	check(Net.session.request_end_turn(), "Cli beendet den Zug")

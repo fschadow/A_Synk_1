@@ -158,6 +158,13 @@ static func broadcast_targets() -> Array:
 
 
 ## Eigene IPv4-Adressen im LAN (ohne Loopback und ohne 169.254.x.x).
+## Adresse fuer eine URL: IPv6 in eckige Klammern.
+static func url_host(ip: String) -> String:
+	if ip.contains(":") and not ip.begins_with("["):
+		return "[%s]" % ip
+	return ip
+
+
 static func local_ipv4() -> Array:
 	var out := []
 	for ip in IP.get_local_addresses():

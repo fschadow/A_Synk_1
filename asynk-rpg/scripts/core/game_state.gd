@@ -4,12 +4,15 @@ extends RefCounted
 ## to_dict()/from_dict() in JSON umwandeln, damit der Stand spaeter in einer
 ## (Google-Drive-)Datei zwischen den Spielern hin und her gehen kann.
 
-const FORMAT_VERSION := 3
+## 4: Spielmodus (settings.mode), Ziel ueber mehrere Runden (goal). Aeltere Staende
+## bekommen beim Laden Startwerte.
+const FORMAT_VERSION := 4
 
 var map_id: String = ""
 ## Spiel-Einstellungen, die die Regeln beeinflussen (gleich auf allen Geraeten):
 ## {"season_length": Runden (0 = ohne Jahreszeiten),
-##  "map": {"preset", "size", "seed"}}  (siehe MapGen)
+##  "map": {"preset", "size", "seed"},  (siehe MapGen)
+##  "mode": id, "features": {...}, "win": {...}}  (siehe GameModes)
 var settings: Dictionary = {}
 ## Laufende Runde, beginnt bei 1. Eine Runde ist vorbei, wenn alle einmal dran waren.
 var round_number: int = 1
@@ -18,7 +21,8 @@ var current_player: int = 0
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
 ##                 "inv": {item: int}, "quests": [id], "char": Charakter (Attributes),
 ##                 "companion": {"species", "village"} oder {},
-##                 "camp": Vector2i (Lager, am Startfeld), "store": {item: int} (Lagerbestand)}
+##                 "camp": Vector2i (Lager, am Startfeld), "store": {item: int} (Lagerbestand),
+##                 "goal": Vector2i oder null (Ziel ueber mehrere Runden, siehe GameRules.plan_route)}
 var players: Array[Dictionary] = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
 var history: Array[Dictionary] = []
@@ -48,7 +52,7 @@ static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0,
 	assert(names.size() == start_cells.size())
 	var s := GameState.new()
 	s.map_id = p_map_id
-	s.settings = p_settings.duplicate(true)
+	s.settings = GameModes.migrate(p_settings.duplicate(true))
 	for i in names.size():
 		s.players.append(make_player(i, str(names[i]), start_cells[i], chars[i] if i < chars.size() else {}))
 	s.players[0]["steps_left"] = s.move_points(0)
@@ -70,6 +74,7 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"companion": {},
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
+		"goal": null,
 	}
 
 
@@ -183,6 +188,7 @@ func to_dict() -> Dictionary:
 			"companion": p.get("companion", {}).duplicate(),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
+			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
 		})
 	return {
 		"version": FORMAT_VERSION,
@@ -207,7 +213,8 @@ static func from_dict(d: Dictionary) -> GameState:
 	var s := GameState.new()
 	s.map_id = str(d.get("map_id", ""))
 	var raw_settings = d.get("settings", {})
-	s.settings = raw_settings if raw_settings is Dictionary else {}
+	# Aeltere Staende ohne Modus spielen als "Frei" (bisheriges Verhalten).
+	s.settings = GameModes.migrate(raw_settings if raw_settings is Dictionary else {})
 	s.round_number = int(d.get("round", 1))
 	s.current_player = int(d.get("current_player", 0))
 	for p in d.get("players", []):
@@ -222,6 +229,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"companion": p.get("companion", {}) if p.get("companion", {}) is Dictionary else {},
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
+			"goal": _read_cell(p.get("goal")),
 		})
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
@@ -258,6 +266,10 @@ static func from_dict(d: Dictionary) -> GameState:
 			v["items"] = items
 	for m in d.get("history", []):
 		s.history.append(GameRules.normalize_move(m))
+	# Aeltere Staende ohne Nebel-Daten: Umgebung der Figur aufdecken.
+	for i in s.players.size():
+		if not s.explored.has(s.players[i]["id"]):
+			s.reveal(i, s.players[i]["pos"])
 	return s
 
 
@@ -276,6 +288,12 @@ static func _int_values(raw) -> Dictionary:
 	return out
 
 
+static func _read_cell(raw) -> Variant:
+	if raw is Array and raw.size() >= 2:
+		return Vector2i(int(raw[0]), int(raw[1]))
+	return null
+
+
 static func _read_inventory(raw: Dictionary) -> Dictionary:
 	var inv := ResourceConfig.empty_inventory()
 	for item in inv:
@@ -283,8 +301,9 @@ static func _read_inventory(raw: Dictionary) -> Dictionary:
 	return inv
 
 
-func to_json() -> String:
-	return JSON.stringify(to_dict(), "\t")
+## pretty = eingerueckt (Speicherdateien); fuers Netz kompakt.
+func to_json(pretty: bool = true) -> String:
+	return JSON.stringify(to_dict(), "\t" if pretty else "")
 
 
 static func from_json(text: String) -> GameState:

@@ -9,7 +9,12 @@ var PresstBeforUI : bool
 const ZOOM_SPEED = 0.005
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 2.0
-# Called when the node enters the scene tree for the first time.
+
+
+func _ready() -> void:
+	# Karte waechst nicht mit der Oberflaeche mit (siehe UiScale).
+	zoom *= UiScale.world_factor()
+	UiScale.changed.connect(func(old_w: float, new_w: float): zoom *= new_w / old_w)
 
 func moveCamera(event: InputEvent):
 #func _input(event):

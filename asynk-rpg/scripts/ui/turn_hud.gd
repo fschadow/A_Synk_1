@@ -13,8 +13,8 @@ signal focus_requested
 signal sheet_requested
 ## "Handel" gedrueckt: Handel mit Spielern oeffnen.
 signal trade_requested
-## "Vorräte" gedrueckt: Vorratszahlen auf der Karte an/aus.
-signal overlay_requested
+## Schalter "Erkundungsweite" (Ring um die Figur) umgelegt.
+signal ring_toggled(on: bool)
 
 var _session: GameSession
 var _info: Label
@@ -38,7 +38,11 @@ var _last_season := -2
 var _weather_label: Label
 var _last_weather := "-"
 var _trade_button: Button
-var _overlay_button: Button
+var _goal_box: HBoxContainer
+var _goal_go: Button
+var _end_overlay: ColorRect
+var _end_label: Label
+var _mode_label: Label
 
 
 func _ready() -> void:
@@ -51,6 +55,7 @@ func _ready() -> void:
 		_session.move_applied.connect(func(_m, s): _refresh(s))
 		_session.turn_started.connect(_on_turn_started)
 		_session.move_rejected.connect(_show_hint)
+		_session.game_over.connect(_on_game_over)
 	Net.lobby_changed.connect(_on_lobby_changed)
 
 
@@ -61,13 +66,13 @@ func _on_lobby_changed() -> void:
 
 ## true, solange der Uebergabe-Bildschirm offen ist: dann keine Eingabe in die Welt.
 func is_blocking() -> bool:
-	return _overlay.visible
+	return _overlay.visible or _end_overlay.visible
 
 
 ## true, wenn der Bildschirmpunkt auf diesem HUD liegt (wichtig fuer Touch,
 ## wo es kein "Maus ist ueber dem Knopf" gibt).
 func covers(screen_pos: Vector2) -> bool:
-	return _overlay.visible or _panel.get_global_rect().has_point(screen_pos) \
+	return _overlay.visible or _end_overlay.visible or _panel.get_global_rect().has_point(screen_pos) \
 		or (_pause_panel.visible and _pause_panel.get_global_rect().has_point(screen_pos))
 
 
@@ -81,6 +86,10 @@ func _build() -> void:
 	_panel.add_child(box)
 	_info = Label.new()
 	box.add_child(_info)
+	_mode_label = Label.new()
+	_mode_label.modulate = MenuStyle.ACCENT
+	_mode_label.visible = false
+	box.add_child(_mode_label)
 	_season_label = Label.new()
 	_season_label.visible = false
 	_season_label.modulate = Color(0.85, 0.95, 1.0)
@@ -95,34 +104,49 @@ func _build() -> void:
 	_end_button = Button.new()
 	_end_button.text = "Zug beenden"
 	_end_button.pressed.connect(func(): _session.request_end_turn())
-	box.add_child(_end_button)
+	box.add_child(MenuStyle.touch(_end_button))
+	# Gemerktes Ziel (ueber mehrere Runden): weiterlaufen oder loeschen
+	_goal_box = HBoxContainer.new()
+	_goal_box.add_theme_constant_override("separation", 6)
+	_goal_box.visible = false
+	box.add_child(_goal_box)
+	_goal_go = Button.new()
+	_goal_go.text = "Loslaufen"
+	_goal_go.pressed.connect(func(): _session.request_continue_goal())
+	_goal_box.add_child(MenuStyle.touch(_goal_go))
+	var goal_clear := Button.new()
+	goal_clear.text = "Ziel löschen"
+	goal_clear.pressed.connect(func(): _session.request_clear_goal())
+	_goal_box.add_child(MenuStyle.touch(goal_clear))
 	var focus := Button.new()
 	focus.text = "Zur Figur"
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(focus)
+	box.add_child(MenuStyle.touch(focus))
 	_trade_button = Button.new()
 	_trade_button.text = "Handel"
 	_trade_button.pressed.connect(func(): trade_requested.emit())
 	_trade_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(_trade_button)
-	_overlay_button = Button.new()
-	_overlay_button.text = "Vorräte zeigen"
-	_overlay_button.toggle_mode = true
-	_overlay_button.toggled.connect(func(_on): overlay_requested.emit())
-	_overlay_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(_overlay_button)
+	box.add_child(MenuStyle.touch(_trade_button))
 	var sheet := Button.new()
 	sheet.text = "Charakter"
 	sheet.pressed.connect(func(): sheet_requested.emit())
 	sheet.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(sheet)
+	box.add_child(MenuStyle.touch(sheet))
+	# Vorraete stehen jetzt als Pips an den Feldern (ResourcePips), der Ring
+	# zeigt die Erkundungsweite.
+	var ring := CheckButton.new()
+	ring.text = "Erkundungsweite"
+	ring.button_pressed = true
+	ring.toggled.connect(func(on): ring_toggled.emit(on))
+	ring.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(ring))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true
 	menu.pressed.connect(func(): Glob.go_to_menu())
 	menu.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(menu)
+	box.add_child(MenuStyle.touch(menu))
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.custom_minimum_size.x = 260
@@ -155,11 +179,11 @@ func _build() -> void:
 	_wait_button.pressed.connect(func():
 		_waiting_for = _session.state.current_player
 		_refresh(_session.state))
-	buttons.add_child(_wait_button)
+	buttons.add_child(MenuStyle.touch(_wait_button))
 	_ai_button = Button.new()
 	_ai_button.text = "KI übernimmt"
 	_ai_button.pressed.connect(func(): Net.set_ai(_session.state.current_player, true))
-	buttons.add_child(_ai_button)
+	buttons.add_child(MenuStyle.touch(_ai_button))
 
 	# --- Uebergabe-Bildschirm (Hotseat) ---
 	_overlay = ColorRect.new()
@@ -182,7 +206,35 @@ func _build() -> void:
 	go.text = "Los geht's"
 	go.add_theme_font_size_override("font_size", 28)
 	go.pressed.connect(func(): _overlay.visible = false)
-	obox.add_child(go)
+	obox.add_child(MenuStyle.touch(go))
+
+	# --- Spielende ---
+	_end_overlay = ColorRect.new()
+	_end_overlay.color = Color(0, 0, 0, 0.85)
+	_end_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_end_overlay.visible = false
+	add_child(_end_overlay)
+	var ecenter := CenterContainer.new()
+	ecenter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_overlay.add_child(ecenter)
+	var ebox := VBoxContainer.new()
+	ebox.add_theme_constant_override("separation", 24)
+	ecenter.add_child(ebox)
+	_end_label = Label.new()
+	_end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_label.add_theme_font_size_override("font_size", 32)
+	_end_label.add_theme_color_override("font_color", MenuStyle.ACCENT)
+	ebox.add_child(_end_label)
+	var look := Button.new()
+	look.text = "Karte ansehen"
+	look.pressed.connect(func(): _end_overlay.visible = false)
+	ebox.add_child(MenuStyle.touch(look))
+	var to_menu := Button.new()
+	to_menu.text = "Hauptmenü"
+	to_menu.add_theme_font_size_override("font_size", 24)
+	to_menu.pressed.connect(func(): Glob.go_to_menu())
+	ebox.add_child(MenuStyle.touch(to_menu))
 
 
 func _process(_delta: float) -> void:
@@ -211,8 +263,61 @@ func _refresh(state: GameState) -> void:
 	var offers := Trade.open_to(state, state.current_player).size()
 	_trade_button.text = "Handel (%d neu)" % offers if offers > 0 else "Handel"
 	_trade_button.visible = state.players.size() > 1
+	_refresh_goal(state)
+	_refresh_mode(state)
 	_refresh_season(state)
 	_refresh_pause(state)
+
+
+## Modus und Fortschritt zum Ziel (Ruf, Punkte, Runden).
+func _refresh_mode(state: GameState) -> void:
+	var mode := GameModes.get_mode(str(state.settings.get("mode", GameModes.FREI)))
+	var win: Dictionary = state.settings.get("win", {})
+	var parts := [mode["name"]]
+	var me := state.players[ResourcePips.viewer(state)]
+	match str(win.get("type", "none")):
+		"ruf":
+			parts.append("Ruf %d/%d" % [GameModes.ruf(me), int(win.get("target", 5))])
+		"points":
+			parts.append("%d Punkte" % GameModes.points(me))
+		"coop":
+			var total := 0
+			for p in state.players:
+				total += GameModes.ruf(p)
+			parts.append("Aufträge %d/%d" % [total, int(win.get("target", 6))])
+	if int(win.get("rounds", 0)) > 0:
+		parts.append("Runde %d/%d" % [state.round_number, int(win["rounds"])])
+	_mode_label.text = " · ".join(parts)
+	_mode_label.visible = str(state.settings.get("mode", GameModes.FREI)) != GameModes.FREI or int(win.get("rounds", 0)) > 0
+
+
+func _on_game_over(result: Dictionary) -> void:
+	var title := "Spiel vorbei"
+	if result["team"]:
+		title = "Geschafft!"
+	elif result["lost"]:
+		title = "Leider verloren"
+	elif result["winner"] >= 0:
+		title = "%s gewinnt!" % _session.state.players[result["winner"]]["name"]
+	_end_label.text = "%s
+%s" % [title, result["reason"]]
+	_overlay.visible = false
+	_end_overlay.visible = true
+
+
+func _refresh_goal(state: GameState) -> void:
+	var goal = state.current().get("goal")
+	_goal_box.visible = goal != null and Net.controls(state.current_player) and _session.map != null
+	if not _goal_box.visible:
+		return
+	var plan := GameRules.plan_route(state, _session.map, state.current_player, goal)
+	if plan.is_empty():
+		_goal_go.text = "Ziel nicht erreichbar"
+		_goal_go.disabled = true
+		return
+	var turns: int = plan["turns"]
+	_goal_go.disabled = plan["segments"][0].is_empty()
+	_goal_go.text = "Loslaufen (noch %d %s)" % [turns, "Runde" if turns == 1 else "Runden"]
 
 
 func _refresh_season(state: GameState) -> void:

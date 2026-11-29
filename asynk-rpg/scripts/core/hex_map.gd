@@ -74,6 +74,26 @@ func are_neighbors(a: Vector2i, b: Vector2i) -> bool:
 	return NEIGHBOR_OFFSETS.has(b - a)
 
 
+## Abstand in Feldern (unabhaengig davon, ob die Felder auf der Karte liegen).
+## Bei diesen Nachbar-Versaetzen: gleiche Vorzeichen -> max, sonst Summe.
+static func distance(a: Vector2i, b: Vector2i) -> int:
+	var d := b - a
+	if (d.x >= 0) == (d.y >= 0):
+		return maxi(absi(d.x), absi(d.y))
+	return absi(d.x) + absi(d.y)
+
+
+## Alle Felder im Umkreis r (mit Mitte), rein rechnerisch.
+static func cells_within(center: Vector2i, r: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for dx in range(-r, r + 1):
+		for dy in range(-r, r + 1):
+			var c := center + Vector2i(dx, dy)
+			if distance(center, c) <= r:
+				out.append(c)
+	return out
+
+
 ## Kuerzester Weg. Liefert die Felder NACH dem Start bis einschliesslich Ziel,
 ## oder [] wenn es keinen Weg gibt.
 ## blocked: Felder, die nicht betreten werden duerfen (z.B. andere Figuren).

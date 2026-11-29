@@ -13,6 +13,7 @@ extends Node
 ## Die Lobby gehoert NICHT zum GameState:
 ##   {"id", "lan": bool, "running": bool, "resume": bool,
 ##    "turn_time": Sekunden (0 = aus), "season_length": Runden,
+##    "mode": Spielmodus (GameModes), "mode_options": {combat, seasons, round_limit},
 ##    "map": {"preset", "size", "seed"},
 ##    "players": [{"name", "device", "orig", "peer", "ai", "connected", "new"?}]}
 ## device = Geraet, das den Spieler gerade steuert; orig = Geraet, dem der
@@ -41,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 3
+const PROTOCOL := 5
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -52,6 +53,9 @@ const DEVICE_FILE := "user://device_id.txt"
 const CONNECT_TIMEOUT := 8.0
 const TLS_KEY := "user://lan_tls.key"
 const TLS_CERT := "user://lan_tls.crt"
+## Puffer der WebSocket-Verbindung je Richtung. Ein ganzer Spielstand (mit
+## langer Zugliste) geht als eine Nachricht raus und muss hineinpassen.
+const WS_BUFFER := 4 * 1024 * 1024
 
 var mode := Mode.OFF
 var lobby := {}
@@ -64,12 +68,15 @@ var discovery: LanDiscovery
 var director: TurnDirector
 var session: GameSession
 var web_server := WebServer.new()
+## Erzeugt beim ersten Start im Hintergrund das TLS-Zertifikat (RSA dauert).
+var _tls_thread: Thread
 
 ## Spielstand fuer den Wechsel in die Spielszene (vom Host bekommen bzw. geladen).
 var _start_state: GameState
 ## Zuege, die ankommen, waehrend die Spielszene noch laedt.
 var _buffer: Array = []
 var _pending_name := ""
+var _pending_ip := ""
 ## peer -> {"device", "name"}
 var _peer_devices := {}
 var _clock_end_ms := 0
@@ -90,10 +97,14 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	if not is_web() and not (FileAccess.file_exists(TLS_KEY) and FileAccess.file_exists(TLS_CERT)):
+		_tls_thread = Thread.new()
+		_tls_thread.start(_tls_load_or_create)
 
 
 func _exit_tree() -> void:
 	web_server.stop()
+	_wait_tls_thread()
 
 
 # ---------------------------------------------------------------- Abfragen
@@ -120,7 +131,19 @@ func web_urls() -> Array:
 
 ## TLS fuer Host (WebSocket + Webserver): selbst signiertes Zertifikat, wird
 ## einmal erzeugt und gespeichert, damit Browser es nur einmal bestaetigen muessen.
-static func tls_server_options() -> TLSOptions:
+## Laeuft die Erzeugung noch im Hintergrund, wird auf sie gewartet.
+func tls_server_options() -> TLSOptions:
+	_wait_tls_thread()
+	return _tls_load_or_create()
+
+
+func _wait_tls_thread() -> void:
+	if _tls_thread:
+		_tls_thread.wait_to_finish()
+		_tls_thread = null
+
+
+static func _tls_load_or_create() -> TLSOptions:
 	var key := CryptoKey.new()
 	var cert := X509Certificate.new()
 	if key.load(TLS_KEY) != OK or cert.load(TLS_CERT) != OK:
@@ -133,14 +156,32 @@ static func tls_server_options() -> TLSOptions:
 	return TLSOptions.server(key, cert)
 
 
-## Ordner mit der Browser-Version: neben der .exe ("web") oder beim
-## Entwickeln builds/web im Repo.
+## Ordner mit der Browser-Version: neben der .exe ("web"); beim Entwickeln
+## (Editor-Build) zusaetzlich builds/web im Repo.
 static func web_folder() -> String:
-	for dir in [OS.get_executable_path().get_base_dir().path_join("web"),
-			ProjectSettings.globalize_path("res://").path_join("../builds/web").simplify_path()]:
+	var dirs := [OS.get_executable_path().get_base_dir().path_join("web")]
+	if OS.has_feature("editor"):
+		dirs.append(ProjectSettings.globalize_path("res://").path_join("../builds/web").simplify_path())
+	for dir in dirs:
 		if FileAccess.file_exists(dir.path_join("index.html")):
 			return dir
 	return ""
+
+
+## Browser: Hinweis, das Zertifikat des Spiel-Ports einmal zu bestaetigen
+## (Firefox merkt sich das je Port).
+static func cert_hint(ip: String) -> String:
+	if not is_web() or ip == "":
+		return ""
+	return "\nFalls es nicht klappt: https://%s:%d im Browser öffnen, Warnung bestätigen und erneut beitreten." % [
+		LanDiscovery.url_host(ip), PORT]
+
+
+static func _new_ws_peer() -> WebSocketMultiplayerPeer:
+	var peer := WebSocketMultiplayerPeer.new()
+	peer.inbound_buffer_size = WS_BUFFER
+	peer.outbound_buffer_size = WS_BUFFER
+	return peer
 
 
 ## Irgendein Spiel mit Lobby (lokal oder LAN).
@@ -215,6 +256,16 @@ func local_player_count() -> int:
 
 func turn_time() -> int:
 	return int(lobby.get("turn_time", 0))
+
+
+func game_mode() -> String:
+	return str(lobby.get("mode", GameModes.FREI))
+
+
+func mode_options() -> Dictionary:
+	var o := GameModes.default_options(game_mode())
+	o.merge(lobby.get("mode_options", {}), true)
+	return o
 
 
 func season_length() -> int:
@@ -331,21 +382,22 @@ func join(ip: String, player_name: String) -> String:
 	ip = ip.strip_edges()
 	if ip == "" or ip.contains(" ") or ip.contains("/"):
 		return "„%s“ ist keine gültige Adresse." % ip
-	var peer := WebSocketMultiplayerPeer.new()
+	var peer := _new_ws_peer()
 	# Browser pruefen das Zertifikat selbst (einmal bestaetigt), Apps nehmen
 	# das selbst signierte Zertifikat des Hosts ungeprueft an.
 	var tls: TLSOptions = null if is_web() else TLSOptions.client_unsafe()
-	if peer.create_client("wss://%s:%d" % [ip, PORT], tls) != OK:
+	if peer.create_client("wss://%s:%d" % [LanDiscovery.url_host(ip), PORT], tls) != OK:
 		return "Verbindung zu %s nicht möglich." % ip
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
 	_pending_name = player_name
+	_pending_ip = ip
 	status_changed.emit("Verbinde mit %s …" % ip)
 	var t := get_tree().create_timer(CONNECT_TIMEOUT)
 	t.timeout.connect(func():
 		if is_client() and multiplayer.multiplayer_peer == peer \
 				and peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
-			_fail("Keine Antwort von %s." % ip))
+			_fail("Keine Antwort von %s.%s" % [ip, cert_hint(ip)]))
 	return ""
 
 
@@ -500,6 +552,22 @@ func set_map(settings: Dictionary) -> void:
 	_set_lobby_value("map", settings)
 
 
+## Spielmodus waehlen: Schalter gehen auf die Standardwerte des Modus.
+func set_mode(id: String) -> void:
+	if not GameModes.MODES.has(id) or not is_authority() or lobby["running"]:
+		return
+	lobby["mode_options"] = GameModes.default_options(id)
+	save_setting("mode_options", lobby["mode_options"])
+	_set_lobby_value("mode", id)
+
+
+## Einen Schalter des Modus aendern (combat, seasons, round_limit).
+func set_mode_option(key: String, value: Variant) -> void:
+	var o := mode_options()
+	o[key] = value
+	_set_lobby_value("mode_options", o)
+
+
 func _set_lobby_value(key: String, value: Variant) -> void:
 	if not is_authority() or lobby["running"]:
 		return
@@ -562,7 +630,7 @@ func attach(s: GameSession) -> void:
 			players().pop_back()
 	if is_host():
 		s.move_applied.connect(_on_host_move_applied)
-		_game_start.rpc(s.state.to_json(), lobby)
+		_game_start.rpc(s.state.to_json(false), lobby)
 	if is_authority():
 		director.attach(s)
 	else:
@@ -626,7 +694,8 @@ func save_setting(key: String, value: Variant) -> void:
 
 func _empty_lobby() -> Dictionary:
 	return {"players": [], "turn_time": 0, "season_length": DEFAULT_SEASON_LENGTH,
-		"map": {}, "running": false, "resume": false, "lan": false, "id": ""}
+		"map": {}, "mode": GameModes.FREI, "mode_options": GameModes.default_options(GameModes.FREI),
+		"running": false, "resume": false, "lan": false, "id": ""}
 
 
 ## Neue Lobby mit den zuletzt benutzten Einstellungen.
@@ -638,6 +707,13 @@ func _new_lobby(lan: bool) -> Dictionary:
 	l["season_length"] = int(load_setting("season_length", DEFAULT_SEASON_LENGTH))
 	var map_settings = load_setting("map", {})
 	l["map"] = map_settings if map_settings is Dictionary else {}
+	var mode := str(load_setting("mode", GameModes.FREI))
+	l["mode"] = mode if GameModes.MODES.has(mode) else GameModes.FREI
+	var opts := GameModes.default_options(l["mode"])
+	var saved = load_setting("mode_options", {})
+	if saved is Dictionary:
+		opts.merge(saved, true)
+	l["mode_options"] = opts
 	return l
 
 
@@ -661,7 +737,7 @@ func _open_server() -> String:
 	if is_web():
 		return "Im Browser kann man kein LAN-Spiel eröffnen – bitte auf PC oder Handy."
 	var tls := tls_server_options()
-	var peer := WebSocketMultiplayerPeer.new()
+	var peer := _new_ws_peer()
 	if peer.create_server(PORT, "*", tls) != OK:
 		return "Port %d ist belegt – läuft schon ein Spiel auf diesem Gerät?" % PORT
 	multiplayer.multiplayer_peer = peer
@@ -748,7 +824,7 @@ func _owned_by(index: int, peer: int) -> bool:
 func _send_sync(peer: int) -> void:
 	if session == null:
 		return
-	_sync.rpc_id(peer, session.state.to_json(), lobby, time_left(), _clock_running)
+	_sync.rpc_id(peer, session.state.to_json(false), lobby, time_left(), _clock_running)
 
 
 ## Spieler, die urspruenglich diesem Geraet gehoeren, zurueckgeben (Vorrang!).
@@ -820,7 +896,7 @@ func _on_connected_to_server() -> void:
 
 
 func _on_connection_failed() -> void:
-	_fail("Verbindung fehlgeschlagen.")
+	_fail("Verbindung fehlgeschlagen." + cert_hint(_pending_ip))
 
 
 func _on_server_disconnected() -> void:

@@ -28,6 +28,14 @@ func _init() -> void:
 	test_weather()
 	test_player_trade()
 	test_tile_info()
+	test_web_server()
+	test_ui_scale()
+	test_routes()
+	test_exploration()
+	test_resource_pips()
+	test_actions_and_collect_item()
+	test_modes()
+	test_merge_migration()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -694,3 +702,372 @@ func test_tile_info() -> void:
 	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("1/3 · +1 in"), "Info: Nachwachsen")
 	s.resources["1,1,L"] = {"amount": 0, "since": 1, "gone": true, "regrow": true}
 	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("wächst in 8 Runden nach"), "Info: gefaellter Waldbaum")
+## Laedt eine Datei per HTTP(S) vom WebServer (blockierend). "" bei Fehler.
+func http_get(port: int, file: String, tls: TLSOptions = null) -> String:
+	var http := HTTPClient.new()
+	if http.connect_to_host("127.0.0.1", port, tls) != OK:
+		return ""
+	var deadline := Time.get_ticks_msec() + 8000
+	while http.get_status() in [HTTPClient.STATUS_CONNECTING, HTTPClient.STATUS_RESOLVING] \
+			and Time.get_ticks_msec() < deadline:
+		http.poll()
+		OS.delay_msec(5)
+	if http.get_status() != HTTPClient.STATUS_CONNECTED:
+		return ""
+	http.request(HTTPClient.METHOD_GET, "/" + file, [])
+	while http.get_status() == HTTPClient.STATUS_REQUESTING and Time.get_ticks_msec() < deadline:
+		http.poll()
+		OS.delay_msec(5)
+	if not http.has_response() or http.get_response_code() != 200:
+		return ""
+	var body := PackedByteArray()
+	while http.get_status() == HTTPClient.STATUS_BODY and Time.get_ticks_msec() < deadline:
+		http.poll()
+		var chunk := http.read_response_body_chunk()
+		if chunk.is_empty():
+			OS.delay_msec(2)
+		body.append_array(chunk)
+	http.close()
+	return body.get_string_from_utf8()
+
+
+func test_web_server() -> void:
+	var dir := ProjectSettings.globalize_path("user://test_web")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var big := "x".repeat(300000)  # mehrere Chunks
+	var f := FileAccess.open(dir.path_join("index.html"), FileAccess.WRITE)
+	f.store_string(big)
+	f.close()
+	var server := WebServer.new()
+	check(server.start(dir, 48080) == "", "WebServer startet")
+	# Eine haengende Verbindung (schickt nie eine Anfrage) darf andere nicht blockieren.
+	var idle := StreamPeerTCP.new()
+	idle.connect_to_host("127.0.0.1", server.port)
+	idle.poll()
+	OS.delay_msec(50)
+	check(http_get(server.port, "index.html") == big, "Grosse Datei trotz haengender Verbindung geladen")
+	check(http_get(server.port, "fehlt.js") == "", "Unbekannte Datei: kein Inhalt")
+	check(http_get(server.port, "..%2Fx") == "", "Kein Zugriff ausserhalb des Ordners")
+	var t := Time.get_ticks_msec()
+	server.stop()
+	check(Time.get_ticks_msec() - t < 2000, "stop() haengt nicht")
+	idle.disconnect_from_host()
+	# HTTPS mit selbst signiertem Zertifikat
+	var crypto := Crypto.new()
+	var key := crypto.generate_rsa(2048)
+	var cert := crypto.generate_self_signed_certificate(key, "CN=test", "20250101000000", "20350101000000")
+	check(server.start(dir, 48080, TLSOptions.server(key, cert)) == "", "HTTPS-WebServer startet")
+	check(http_get(server.port, "index.html", TLSOptions.client_unsafe(cert)) == big, "Datei per HTTPS geladen")
+	server.stop()
+	# Netz-JSON ist kompakt, Speicherdatei eingerueckt
+	var s := new_state()
+	check(not s.to_json(false).contains("\t") and s.to_json().contains("\t"),"to_json(false) ohne Einrueckung")
+	check(LanDiscovery.url_host("fe80::1") == "[fe80::1]" and LanDiscovery.url_host("192.168.1.2") == "192.168.1.2", "IPv6 in Klammern")
+
+
+func test_ui_scale() -> void:
+	var ui := preload("res://scripts/ui/ui_scale.gd")
+	# PC, 96 dpi, Fenster 1280x720: 1 Basis-Pixel = 1 Pixel
+	check(is_equal_approx(ui.compute(Vector2(1280, 720), 96, "pc"), 1.0), "PC 96 dpi -> 1.0")
+	# 4K-Monitor mit 150 % Windows-Skalierung: 1.5, also nicht winzig
+	check(is_equal_approx(ui.compute(Vector2(3840, 2160), 144, "pc"), 1.5), "4K/150 %% -> 1.5")
+	# Grosser Monitor, Vollbild 1440p bei 96 dpi: bleibt 1.0 (nicht riesig)
+	check(is_equal_approx(ui.compute(Vector2(2560, 1440), 96, "pc"), 1.0), "1440p 96 dpi -> 1.0")
+	# Handy quer 2400x1080, 420 dpi: physisch 2.6, Menues muessen passen -> 2.0
+	var phone := ui.compute(Vector2(2400, 1080), 420, "android")
+	check(is_equal_approx(phone, 2.0), "Handy quer -> 2.0 (%s)" % phone)
+	check(1080.0 / phone >= ui.MIN_SHORT - 0.1, "Handy: mindestens 540 Basis-Pixel hoch")
+	# Hochkant gleich gross
+	check(is_equal_approx(ui.compute(Vector2(1080, 2400), 420, "android"), phone), "Handy hochkant wie quer")
+	# Tablet 2560x1600, 320 dpi: 2.0
+	check(is_equal_approx(ui.compute(Vector2(2560, 1600), 320, "android"), 2.0), "Tablet -> 2.0")
+	# Eigene Stufe wirkt mit
+	check(is_equal_approx(ui.compute(Vector2(1280, 720), 96, "pc", 1.5), 1.5), "Stufe 150 Prozent")
+	check(ui.compute(Vector2(100, 100), 96, "pc") >= 0.25, "Nie kleiner als 0.25")
+
+
+## Lange Karte 0..11 x 0..2 (fuer Wege ueber mehrere Runden).
+func long_map(types: Dictionary = {}) -> HexMap:
+	var t := {}
+	for x in 12:
+		for y in 3:
+			t[Vector2i(x, y)] = Terrain.GRASS
+	for c in types:
+		t[c] = types[c]
+	return HexMap.from_types(t)
+
+
+func test_routes() -> void:
+	var m := long_map()
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var target := Vector2i(10, 1)
+	var plan := GameRules.plan_route(s, m, 0, target)
+	check(not plan.is_empty(), "Weg ueber mehrere Runden gefunden")
+	check(plan["cost"] == plan["path"].size(), "Wiese: 1 Schritt je Feld")
+	check(plan["turns"] == ceili(plan["cost"] / 4.0), "Rundenzahl = Kosten / 4 (%d)" % plan["turns"])
+	check(plan["segments"][0].size() == 4, "Erster Zug: 4 Felder")
+	var n := 0
+	for seg in plan["segments"]:
+		n += seg.size()
+	check(n == plan["path"].size() and plan["segments"][-1][-1] == target, "Segmente ergeben den Weg")
+	# Weniger Schritte uebrig -> erstes Segment kuerzer
+	s.players[0]["steps_left"] = 1
+	var p1 := GameRules.plan_route(s, m, 0, target)
+	check(p1["segments"][0].size() == 1, "Mit 1 Schritt: erstes Segment 1 Feld")
+	s.players[0]["steps_left"] = 0
+	var p0 := GameRules.plan_route(s, m, 0, target)
+	check(p0["segments"][0].is_empty() and p0["turns"] == plan["turns"] + 1, "Ohne Schritte: erst naechste Runde")
+	s.players[0]["steps_left"] = 4
+	# Teure Felder (Kosten 2) verlaengern die Reise
+	var river := {}
+	for y in 3:
+		river[Vector2i(5, y)] = Terrain.RIVER
+	var m2 := long_map(river)
+	var p2 := GameRules.plan_route(s, m2, 0, target)
+	var river_cost := Terrain.move_cost(Terrain.RIVER, -1, 0)
+	if river_cost > 0:
+		check(p2["cost"] == plan["cost"] - 1 + river_cost, "Flussfeld kostet %d" % river_cost)
+		var seg_ok := true
+		for seg in p2["segments"]:
+			if m2.path_cost(seg, GameRules.cost_func(s, m2)) > 4:
+				seg_ok = false
+		check(seg_ok, "Kein Segment ueber 4 Schritte")
+	# Unerreichbar: Wand aus tiefem Wasser
+	var wall := {}
+	for y in 3:
+		wall[Vector2i(6, y)] = Terrain.DEEP
+	check(GameRules.plan_route(s, long_map(wall), 0, target).is_empty(), "Hinter tiefem Wasser: unerreichbar")
+	check(GameRules.plan_route(s, m, 0, Vector2i(11, 0)).is_empty(), "Feld eines anderen Spielers: kein Ziel")
+	# Andere Figur im Weg: nur im ersten Zug ein Hindernis
+	var s3 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(6, 1)], GameRules.STEPS_PER_TURN, "t")
+	var narrow := {}
+	for x in 12:
+		narrow[Vector2i(x, 0)] = Terrain.DEEP
+		narrow[Vector2i(x, 2)] = Terrain.DEEP
+	var p3 := GameRules.plan_route(s3, long_map(narrow), 0, target)
+	check(not p3.is_empty() and p3["path"].has(Vector2i(6, 1)), "Spaeter durch das Feld der anderen Figur")
+
+	# set_goal: validate/apply/replay, Ziel wird beim Ankommen geloescht
+	var s4 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var start := s4.duplicate_state()
+	var r := GameRules.make_route_moves(s4, m, target)
+	check(r.has("moves") and r["moves"][0]["type"] == GameRules.TYPE_SET_GOAL, "Fernes Ziel: erst set_goal")
+	check(r["moves"].size() == 2 and r["moves"][1]["type"] == GameRules.TYPE_MOVE, "dann erstes Stueck laufen")
+	for mv in r["moves"]:
+		check(GameRules.validate(s4, m, mv) == "", "Route-Zug gueltig")
+		GameRules.apply(s4, mv)
+	check(s4.players[0]["goal"] == target and s4.players[0]["steps_left"] == 0, "Ziel gemerkt, Schritte verbraucht")
+	check(GameRules.validate(s4, m, GameRules.make_set_goal(s4, Vector2i(5, 9))) != "", "Ziel ausserhalb der Karte abgelehnt")
+	check(GameState.from_json(s4.to_json()).players[0]["goal"] == target, "Ziel im Spielstand")
+	var rep := start.duplicate_state()
+	check(GameRules.replay(rep, m, s4.history) == "" and rep.players[0]["goal"] == target, "Replay ergibt dasselbe Ziel")
+	# Weiterlaufen ueber die Runden bis zum Ziel
+	var guard := 0
+	while s4.players[0]["goal"] != null and guard < 20:
+		guard += 1
+		GameRules.apply(s4, GameRules.make_end_turn(s4))  # A -> B
+		GameRules.apply(s4, GameRules.make_end_turn(s4))  # B -> A
+		var cont := GameRules.make_route_moves(s4, m, s4.players[0]["goal"])
+		check(cont.has("moves"), "Weiterlaufen moeglich")
+		if not cont.has("moves"):
+			break
+		for mv in cont["moves"]:
+			GameRules.apply(s4, mv)
+	check(s4.players[0]["pos"] == target and s4.players[0]["goal"] == null, "Am Ziel angekommen, Ziel geloescht")
+	# Loeschen per set_goal null
+	GameRules.apply(s4, GameRules.make_set_goal(s4, Vector2i(3, 1)))
+	GameRules.apply(s4, GameRules.make_set_goal(s4, null))
+	check(s4.players[0]["goal"] == null, "set_goal null loescht das Ziel")
+	# Nahes Ziel: kein set_goal
+	var near := GameRules.make_route_moves(s4, m, s4.players[0]["pos"] + Vector2i(-1, 0))
+	check(near.has("moves") and near["moves"].size() == 1, "Nahes Ziel: nur laufen")
+	# KI folgt dem Ziel
+	var s5 := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	s5.players[0]["goal"] = target
+	var ai := SimpleAI.next_moves(s5, m, WorldObjects.from_dict({}))
+	check(not ai.is_empty() and ai[-1]["type"] == GameRules.TYPE_MOVE, "KI laeuft Richtung Ziel")
+
+
+func test_exploration() -> void:
+	# HexMap.distance passt zu HexCoord (Nebel/Sicht nutzen HexCoord)
+	for c in [Vector2i(0, 0), Vector2i(2, 2), Vector2i(2, -1), Vector2i(-3, 1), Vector2i(4, 7)]:
+		check(HexMap.distance(Vector2i(0, 0), c) == HexCoord.distance(Vector2i(0, 0), c), "Abstand wie HexCoord: %s" % c)
+	check(HexMap.cells_within(Vector2i(5, 5), 2).size() == HexCoord.area(Vector2i(5, 5), 2).size(), "Umkreis wie HexCoord")
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], 0, "t")
+	var sight := s.sight_range(0)
+	var r := GameRules.explore_range(s, 0)
+	check(r == maxi(1, sight / 2) and r <= sight, "Erkundungsweite = halbe Sichtweite (%d von %d)" % [r, sight])
+	check(GameRules.is_explored(s, 0, Vector2i(0, 1)), "Startfeld ist erkundet (Nebel)")
+	check(GameRules.in_explore_range(s, 0, Vector2i(0, 1) + Vector2i(r, 0)) and not GameRules.in_explore_range(s, 0, Vector2i(0, 1) + Vector2i(r + 1, 0)), "Erkundungsweite um die Figur")
+
+
+func test_resource_pips() -> void:
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var near_tree := WorldObjects.make_id(Vector2i(1, 1), WorldObjects.SLOT_LEFT)
+	var far_tree := WorldObjects.make_id(Vector2i(8, 1), WorldObjects.SLOT_LEFT)
+	var tk := ResourceConfig.KIND_TREE_APPLE
+	s.resources[near_tree] = {"amount": 1, "since": 1, "gone": false}
+	var i1 := GameRules.resource_info(s, 0, near_tree, tk)
+	check(i1["known"] and i1["filled"] == 1 and i1["max"] == ResourceConfig.stock(tk), "In Erkundungsweite: aktueller Bestand (1 von 3)")
+	check(GameRules.resource_info(s, 0, far_tree, tk).is_empty(), "Nie erkundet: nichts")
+	# Weglaufen: Baum bleibt bekannt, aber nur mit Hoechstmenge
+	s.players[0]["pos"] = Vector2i(6, 1)
+	var i2 := GameRules.resource_info(s, 0, near_tree, tk)
+	check(not i2.is_empty() and not i2["known"] and i2["max"] == 3, "Erkundet, ausser Reichweite: graue Pips mit Maximum")
+	check(GameRules.resource_info(s, 1, near_tree, tk).is_empty(), "Anderer Spieler kennt den Baum nicht")
+	var water := WorldObjects.make_id(Vector2i(0, 0), WorldObjects.SLOT_WATER)
+	check(GameRules.resource_info(s, 0, water, Terrain.LAKE).is_empty(), "Fischgrund ausser Reichweite: nichts")
+	s.players[0]["pos"] = Vector2i(0, 1)
+	check(GameRules.resource_info(s, 0, water, Terrain.LAKE)["icon"] == "fish", "Fischgrund in Reichweite: Fisch")
+	s.resources[near_tree] = {"amount": 0, "since": 1, "gone": true}
+	check(GameRules.resource_info(s, 0, near_tree, tk).is_empty(), "Gefaellter Baum: nichts")
+
+
+func _entry(list: Array, id: String) -> Dictionary:
+	for e in list:
+		if e["id"] == id:
+			return e
+	return {}
+
+
+func test_actions_and_collect_item() -> void:
+	var m := small_map()
+	var o := small_objects()
+	o.set_kind("4,4,V", "village_fuchs")
+	var s := new_state()  # ohne Jahreszeiten: Apfelbaum gibt Aeste + Obst
+	# Baum + Stein auf (1,0), Spieler steht auf (0,0)
+	var a := GameRules.actions_at(s, m, o, 0, Vector2i(1, 0))
+	check(_entry(a, "walk")["enabled"] and _entry(a, "walk")["text"] == "Hinlaufen", "Baumfeld: Hinlaufen")
+	check(_entry(a, "collect_aeste")["enabled"] and _entry(a, "collect_obst")["enabled"], "Sammeln ▸ Äste und ▸ Obst")
+	check(_entry(a, "fell")["enabled"] and _entry(a, "mine")["enabled"], "Fällen und Abbauen")
+	check(_entry(a, "fish").is_empty(), "Kein Fischen am Baum")
+	# Wasser/Pfuetze
+	var w := GameRules.actions_at(s, m, o, 0, Vector2i(0, 1))
+	check(_entry(w, "fish")["enabled"] and _entry(w, "collect_aeste").is_empty(), "Pfütze: nur Fischen")
+	# Leeres Feld: nur Hinlaufen
+	var e := GameRules.actions_at(s, m, o, 0, Vector2i(3, 3))
+	check(e.size() == 1 and e[0]["id"] == "walk", "Leeres Feld: nur Hinlaufen")
+	# Dorf
+	var v := GameRules.actions_at(s, m, o, 0, Vector2i(4, 4))
+	check(_entry(v, "village")["enabled"] and _entry(v, "village")["text"].contains("Fuchsbau"), "Dorf besuchen")
+	# Ausgegraut mit Grund
+	s.players[0]["steps_left"] = 0
+	var g := GameRules.actions_at(s, m, o, 0, Vector2i(1, 0))
+	check(not _entry(g, "collect_aeste")["enabled"] and _entry(g, "collect_aeste")["reason"] != "", "Ohne Schritte ausgegraut: " + str(_entry(g, "collect_aeste")["reason"]))
+	check(not _entry(g, "walk")["enabled"] and _entry(g, "walk")["reason"] == "Keine Schritte mehr", "Hinlaufen ohne Schritte ausgegraut")
+	var other := GameRules.actions_at(s, m, o, 1, Vector2i(1, 0))
+	check(not _entry(other, "fell")["enabled"] and _entry(other, "fell")["reason"].contains("dran"), "Nicht am Zug: ausgegraut")
+	var far := GameRules.actions_at(new_state(), m, o, 0, Vector2i(5, 4))
+	check(_entry(far, "walk")["text"].contains("Runden"), "Fernes Feld: Hinlaufen mit Rundenzahl")
+	# Jahreszeit: im Winter nichts zu sammeln ausser Aesten, Obst nur im Sommer
+	var winter := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", {"season_length": 1})
+	winter.round_number = 4  # Winter
+	var wa := GameRules.actions_at(winter, m, o, 0, Vector2i(1, 0))
+	check(_entry(wa, "collect_obst").is_empty() and not _entry(wa, "collect_aeste").is_empty(), "Winter: nur Äste")
+
+	# collect mit item: genau 1 Stueck, Bestand -1
+	var s2 := new_state()
+	var plan := GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.OBST)
+	for mv in plan["moves"]:
+		check(GameRules.validate(s2, m, mv, o) == "", "Sammel-Zug gültig")
+		GameRules.apply(s2, mv)
+	var inv: Dictionary = s2.players[0]["inv"]
+	check(inv[ResourceConfig.OBST] == 1 and inv[ResourceConfig.AESTE] == 0, "Sammeln ▸ Obst: genau 1 Obst")
+	check(s2.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Bestand -1")
+	check(s2.players[0]["steps_left"] == 2, "1 Schritt Laufen + 1 Schritt Sammeln")
+	# Sorte ausserhalb der Saison abgelehnt
+	var bad := {"type": GameRules.TYPE_HARVEST, "player": 0, "round": winter.round_number, "action": ResourceConfig.ACT_COLLECT,
+		"target": "1,0,L", "kind": ResourceConfig.KIND_TREE_APPLE, "item": ResourceConfig.OBST}
+	winter.players[0]["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(winter, m, bad, o) != "", "Obst im Winter abgelehnt")
+	# Volles Traglimit fuer die Sorte
+	s2.players[0]["inv"][ResourceConfig.OBST] = s2.carry_limit(0)
+	var full := GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.OBST)
+	check(full.has("error"), "Obst voll: abgelehnt")
+	check(not GameRules.make_action_at(s2, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT, ResourceConfig.AESTE).has("error"), "Äste gehen noch")
+	# Alter Sammel-Zug ohne item: Replay wie frueher (Ast + Obst)
+	var s3 := new_state()
+	var old_moves: Array = GameRules.make_action_at(s3, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT)["moves"]
+	check(not old_moves[-1].has("item"), "Ohne Sorte: alter Zug")
+	var s4 := new_state()
+	check(GameRules.replay(s4, m, old_moves, o) == "", "Replay alter Sammel-Zug")
+	check(s4.players[0]["inv"][ResourceConfig.AESTE] == 1 and s4.players[0]["inv"][ResourceConfig.OBST] == 1, "Alter Zug gibt Ast + Obst")
+	check(GameState.from_json(s2.to_json()).history[-1].get("item") == ResourceConfig.OBST, "item im Spielstand")
+	# KI waehlt Sorte nach Auftrag (Fuchs will Aeste)
+	var s5 := new_state()
+	check(SimpleAI.wanted_item(s5, o, Vector2i(1, 0)) == ResourceConfig.AESTE, "KI sammelt Äste für den Fuchs-Auftrag")
+
+
+func test_modes() -> void:
+	var m := small_map()
+	# Settings je Modus
+	for id in GameModes.ORDER:
+		var st := GameModes.settings_for(id)
+		check(st["mode"] == id and st.has("features") and st.has("win"), "Settings fuer %s" % id)
+	check(GameModes.settings_for(GameModes.ABENTEUER)["features"]["combat"], "Abenteuer: Kampf an")
+	check(not GameModes.settings_for(GameModes.AUFBAU)["features"]["combat"], "Aufbau: Kampf aus")
+	check(not GameModes.settings_for(GameModes.ABENTEUER, {"combat": false})["features"]["combat"], "Kampf im Abenteuer abschaltbar")
+	check(GameModes.settings_for(GameModes.FREI, {"seasons": false}, 10)["season_length"] == 0, "Jahreszeiten aus -> season_length 0")
+	check(GameModes.settings_for(GameModes.KOOP_WINTER, {"seasons": false}, 10)["season_length"] == 10, "Koop braucht Jahreszeiten")
+	check(GameModes.settings_for(GameModes.RENNEN, {"round_limit": 0})["win"]["rounds"] == 20, "Rennen braucht ein Rundenlimit")
+	check(GameModes.settings_for("gibtsnicht")["mode"] == GameModes.FREI, "Unbekannter Modus -> Frei")
+	# Gate: attack je Modus
+	for id in GameModes.ORDER:
+		var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(id))
+		var atk := {"type": Combat.TYPE_ATTACK, "player": 0, "round": 1, "target": "p2"}
+		var err := GameRules.validate(s, m, atk)
+		if GameRules.has_feature(s, "combat"):
+			check(not err.contains("aus"), "%s: Angriff nicht vom Gate abgelehnt" % id)
+		else:
+			check(err.contains("Kampf ist in diesem Spielmodus aus"), "%s: Gate lehnt Angriff ab (%s)" % [id, err])
+	# Alter Spielstand v3 laedt als Frei
+	var old := new_state().to_dict()
+	old["version"] = 3
+	old["settings"] = {"season_length": 5}
+	var loaded := GameState.from_dict(old)
+	check(loaded.settings["mode"] == GameModes.FREI and loaded.settings["win"]["type"] == "none", "v3 -> Frei ohne Ziel")
+	check(loaded.settings["season_length"] == 5 and loaded.settings["features"]["seasons"], "v3 behaelt Jahreszeiten")
+	check(not GameRules.check_winner(loaded)["over"], "Frei: nie vorbei")
+	# check_winner: Aufbau (Ruf)
+	var a := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.AUFBAU))
+	check(not GameRules.check_winner(a)["over"], "Aufbau: am Anfang nicht vorbei")
+	a.players[1]["quests"] = ["q1", "q2", "q3", "q4", "q5"]
+	var ra := GameRules.check_winner(a)
+	check(ra["over"] and ra["winner"] == 1, "Aufbau: 5 Ruf gewinnt (%s)" % ra["reason"])
+	check(GameRules.validate(a, m, GameRules.make_end_turn(a)) == "Das Spiel ist vorbei", "Nach Spielende keine Zuege mehr")
+	# Rennen: nach dem Limit gewinnt der mit den meisten Punkten
+	var r := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.RENNEN, {"round_limit": 10}))
+	r.players[0]["inv"][ResourceConfig.HOLZ] = 3
+	r.players[1]["quests"] = ["q1"]
+	check(not GameRules.check_winner(r)["over"], "Rennen: vor dem Limit nicht vorbei")
+	r.round_number = 11
+	var rr := GameRules.check_winner(r)
+	check(rr["over"] and rr["winner"] == 1, "Rennen: 5 Punkte (Auftrag) schlagen 3 Holz")
+	r.players[0]["inv"][ResourceConfig.HOLZ] = 5
+	check(GameRules.check_winner(r)["draw"], "Rennen: Gleichstand")
+	# Koop: gemeinsam genug Auftraege vor Winterende
+	var k := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	check(not GameRules.check_winner(k)["over"], "Koop: am Anfang nicht vorbei")
+	k.players[0]["quests"] = ["a", "b", "c"]
+	k.players[1]["quests"] = ["d", "e", "f"]
+	var rk := GameRules.check_winner(k)
+	check(rk["over"] and rk["team"], "Koop: 6 Auftraege zusammen -> alle gewinnen")
+	k.players[1]["quests"] = ["d"]
+	k.round_number = GameModes.first_winter_end(2) + 1
+	var lk := GameRules.check_winner(k)
+	check(lk["over"] and lk["lost"], "Koop: Winter vorbei ohne genug Auftraege -> verloren")
+	check(Terrain.season_for(GameModes.first_winter_end(2), 2) == Terrain.WINTER and Terrain.season_for(GameModes.first_winter_end(2) + 1, 2) == Terrain.SPRING, "Winterende richtig berechnet")
+	# Abenteuer: kein Ziel
+	var ab := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.ABENTEUER))
+	check(not GameRules.check_winner(ab)["over"] and GameRules.has_feature(ab, "combat"), "Abenteuer: Kampf an, kein Ziel")
+	check(GameState.from_json(ab.to_json()).settings["mode"] == GameModes.ABENTEUER, "Modus im Spielstand")
+
+
+func test_merge_migration() -> void:
+	# Spielstand ohne Nebel-Daten (z. B. aus dem Zweig ohne Nebel) bekommt die Umgebung aufgedeckt
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	var d := s.to_dict()
+	d.erase("explored")
+	var back := GameState.from_dict(d)
+	check(back.is_explored(0, Vector2i(0, 0)) and back.is_explored(1, Vector2i(5, 5)), "Alter Stand: Umgebung der Figuren aufgedeckt")
+	check(back.players[0].has("goal") and back.players[0]["goal"] == null, "goal-Feld vorhanden")

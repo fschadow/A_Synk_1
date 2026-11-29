@@ -27,6 +27,11 @@ var _ai_button: Button
 var _settings_box: GridContainer
 var _time_option: OptionButton
 var _season_option: OptionButton
+var _mode_option: OptionButton
+var _mode_info: Label
+var _combat_check: CheckButton
+var _seasons_check: CheckButton
+var _limit_option: OptionButton
 var _preset_option: OptionButton
 var _size_option: OptionButton
 var _seed_edit: LineEdit
@@ -85,8 +90,8 @@ func _build() -> void:
 	_name_edit.max_length = 20
 	var web := Net.is_web()
 	if web:
-		# Browser: dem Spiel des Rechners beitreten, von dem die Seite kommt.
-		MenuStyle.button(_find_page, "Spiel beitreten", func(): _join(_ip_edit.text))
+		# Browser: dem Spiel des Rechners beitreten, von dem die Seite kommt
+		# (Adresse ist vorausgefuellt, Knopf "Verbinden" unten).
 		MenuStyle.label(_find_page, "Im Browser kann man beitreten, aber kein Spiel eröffnen.", 16, true)
 		MenuStyle.label(_find_page, "Adresse des Hosts", 18, true)
 	else:
@@ -134,6 +139,16 @@ func _build() -> void:
 	_settings_box.add_theme_constant_override("h_separation", 12)
 	_settings_box.add_theme_constant_override("v_separation", 8)
 	_lobby_page.add_child(_settings_box)
+	_mode_option = _option_row("Spielmodus", GameModes.ORDER.map(func(id): return GameModes.MODES[id]["name"]),
+		func(i): Net.set_mode(GameModes.ORDER[i]))
+	MenuStyle.label(_settings_box, "", 16)
+	_mode_info = MenuStyle.label(_settings_box, "", 16, true)
+	_mode_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_info.custom_minimum_size.x = 260
+	_combat_check = _check_row("Kampf", func(on): Net.set_mode_option("combat", on))
+	_seasons_check = _check_row("Jahreszeiten", func(on): Net.set_mode_option("seasons", on))
+	_limit_option = _option_row("Rundenlimit", GameModes.ROUND_LIMITS.map(func(r): return "Ohne" if r == 0 else "%d Runden" % r),
+		func(i): Net.set_mode_option("round_limit", GameModes.ROUND_LIMITS[i]))
 	_time_option = _option_row("Zeit pro Zug", Net.TURN_TIMES.map(_time_text),
 		func(i): Net.set_turn_time(Net.TURN_TIMES[i]))
 	_season_option = _option_row("Jahreszeit wechselt alle", Net.SEASON_LENGTHS.map(func(r): return "%d Runden" % r),
@@ -213,6 +228,15 @@ func _option_row(text: String, items: Array, on_select: Callable) -> OptionButto
 	o.item_selected.connect(on_select)
 	_settings_box.add_child(o)
 	return o
+
+
+func _check_row(text: String, on_toggle: Callable) -> CheckButton:
+	MenuStyle.label(_settings_box, text, 20)
+	var c := CheckButton.new()
+	c.add_theme_font_size_override("font_size", 20)
+	c.toggled.connect(on_toggle)
+	_settings_box.add_child(c)
+	return c
 
 
 static func _time_text(secs: int) -> String:
@@ -326,8 +350,21 @@ func _refresh_lobby() -> void:
 	# Zugzeit darf auch beim Fortsetzen geaendert werden, die Jahreszeit-Laenge nicht.
 	_time_option.disabled = not authority
 	_time_option.select(maxi(0, Net.TURN_TIMES.find(Net.turn_time())))
-	_season_option.disabled = not authority or resume
 	_season_option.select(maxi(0, Net.SEASON_LENGTHS.find(Net.season_length())))
+	# Spielmodus und Schalter nur bei neuen Spielen.
+	var mode := Net.game_mode()
+	var opts := Net.mode_options()
+	var fixed := not authority or resume
+	_mode_option.disabled = fixed
+	_mode_option.select(maxi(0, GameModes.ORDER.find(mode)))
+	_mode_info.text = GameModes.get_mode(mode)["beschreibung"]
+	_combat_check.disabled = fixed
+	_combat_check.set_pressed_no_signal(bool(opts["combat"]))
+	_seasons_check.disabled = fixed or GameModes.NEEDS_SEASONS.has(mode)
+	_seasons_check.set_pressed_no_signal(bool(opts["seasons"]) or GameModes.NEEDS_SEASONS.has(mode))
+	_limit_option.disabled = fixed
+	_limit_option.select(maxi(0, GameModes.ROUND_LIMITS.find(int(opts["round_limit"]))))
+	_season_option.disabled = fixed or not _seasons_check.button_pressed
 	# Karte nur bei neuen Spielen; die gemalte Standardkarte hat keine Groesse/Seed.
 	var map_settings := _map_settings()
 	var generated := MapGen.is_generated(map_settings)

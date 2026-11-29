@@ -5,7 +5,10 @@ extends RefCounted
 ##
 ##   {"type": "move",     "player": 0, "round": 1, "path": [[x, y], ...]}
 ##   {"type": "end_turn", "player": 0, "round": 1}
-##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L"}
+##   {"type": "harvest",  "player": 0, "round": 1, "action": "collect", "target": "x,y,L", "item": "obst"}
+##
+## Sammeln mit "item": genau 1 Stueck dieser Sorte (muss gerade verfuegbar
+## sein). Alte Sammel-Zuege ohne "item" geben wie frueher Aeste + Extra.
 ##   {"type": "join",     "player": 3, "round": 5, "name": "Mia", "pos": [x, y]}
 ##   {"type": "quest",    "player": 0, "round": 2, "target": "x,y,V", "quest": "fuchs_1"}
 ##   {"type": "gift",     ..., "target": "x,y,V", "item": "obst", "amount": 1, "points": 3}
@@ -16,6 +19,10 @@ extends RefCounted
 ##   {"type": "store",    ..., "item": "holz", "amount": 3}  (Lager: + einlagern, - auslagern)
 ##   {"type": "offer",    ..., "to": 1, "give": {..}, "want": {..}, "give_map": "near", "want_map": ""}
 ##   {"type": "accept",   ..., "offer": "o3"}   /   {"type": "withdraw", ..., "offer": "o3"}
+##   {"type": "set_goal", "player": 0, "round": 2, "cell": [x, y]}   (cell null = Ziel loeschen)
+##
+## "set_goal": Ziel ueber mehrere Runden merken (kostet nichts). Es steht in
+## player["goal"] und wird automatisch geloescht, wenn die Figur dort ankommt.
 ##
 ## "join": ein neuer Spieler steigt in ein laufendes Spiel ein (nur der Host
 ## erzeugt diesen Zug). Er kommt ans Ende der Zugreihenfolge.
@@ -47,6 +54,7 @@ const TYPE_ACCEPT := "accept"
 const TYPE_WITHDRAW := "withdraw"
 ## Zuege bei einem Tier-Stamm (Figur muss im oder am Dorf stehen, kostet keine Schritte).
 const TRIBE_TYPES := [TYPE_QUEST, TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT]
+const TYPE_SET_GOAL := "set_goal"
 const MAX_PLAYERS := 20
 
 
@@ -126,7 +134,8 @@ static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i,
 
 ## Baut die Zuege fuer "mit Faehigkeit auf ein Feld tippen": falls noetig erst
 ## hinlaufen, dann abbauen. Liefert {"moves": [...]} oder {"error": "..."}.
-static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String) -> Dictionary:
+static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String,
+		item: String = "") -> Dictionary:
 	var target := find_target(state, objects, cell, action)
 	if target == "":
 		return {"error": _nothing_here(action)}
@@ -151,6 +160,8 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 		"action": action, "target": target, "kind": objects.kind(target)}
 	if action == ResourceConfig.ACT_FELL:
 		harvest["regrow"] = fell_regrows(state, map, objects, target)
+	if item != "" and action == ResourceConfig.ACT_COLLECT:
+		harvest["item"] = item
 	# Abbau gegen den Stand NACH dem Hinlaufen pruefen (z. B. Tragegrenze).
 	var after := state.duplicate_state()
 	for m in moves:
@@ -182,6 +193,12 @@ static func make_end_turn(state: GameState) -> Dictionary:
 ## Gibt "" zurueck, wenn der Zug erlaubt ist, sonst eine Fehlermeldung.
 ## objects wird nur fuer Abbau-Zuege gebraucht.
 static func validate(state: GameState, map: HexMap, move: Dictionary, objects: WorldObjects = null) -> String:
+	if check_winner(state)["over"]:
+		return "Das Spiel ist vorbei"
+	# Zugtypen abgeschalteter Module (z. B. Kampf) gibt es in diesem Modus nicht.
+	var feature: String = Combat.MOVE_FEATURES.get(move.get("type"), "")
+	if feature != "" and not has_feature(state, feature):
+		return "%s ist in diesem Spielmodus aus" % FEATURE_NAMES.get(feature, feature)
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
@@ -232,6 +249,15 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return Trade.validate_accept(state, move)
 		TYPE_WITHDRAW:
 			return Trade.validate_withdraw(state, move)
+		Combat.TYPE_ATTACK:
+			return Combat.validate(state, map, move)
+		TYPE_SET_GOAL:
+			var raw = move.get("cell")
+			if raw == null:
+				return ""
+			if not map.is_walkable(_cell(raw)):
+				return "Ziel %s ist kein begehbares Feld" % _cell(raw)
+			return ""
 		_:
 			return "Unbekannter Zugtyp %s" % move.get("type")
 
@@ -405,6 +431,11 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 	if action != ResourceConfig.ACT_FELL and state.resource_amount(target, kind) <= 0:
 		return "Leer, wächst in einigen Runden nach" if ResourceConfig.regrows(kind) else "Leer"
 	var y := ResourceConfig.yields(action, kind, state.season())
+	if move.has("item") and action == ResourceConfig.ACT_COLLECT:
+		var item := str(move["item"])
+		if not y.has(item):
+			return "%s gibt es hier gerade nicht" % ResourceConfig.ITEM_NAMES.get(item, item)
+		y = {item: 1}
 	var room := false
 	for item in y:
 		if me["inv"][item] < state.carry_limit(int(move["player"])):
@@ -424,6 +455,10 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			me["steps_left"] -= int(m["cost"]) if m.has("cost") else m["path"].size()
 			for raw in m["path"]:
 				state.reveal(m["player"], _cell(raw))
+			if me.get("goal") != null and me["goal"] == me["pos"]:
+				me["goal"] = null  # Ziel erreicht
+		TYPE_SET_GOAL:
+			state.players[m["player"]]["goal"] = null if m["cell"] == null else _cell(m["cell"])
 		TYPE_HARVEST:
 			_apply_harvest(state, m)
 		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
@@ -474,10 +509,15 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var target: String = m["target"]
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
+	# Sammeln mit Sorte: genau 1 Stueck davon (alte Zuege ohne "item": alles)
+	var chosen: String = m["item"] if m.has("item") and m["action"] == ResourceConfig.ACT_COLLECT else ""
+	if chosen != "":
+		y = {chosen: 1}
 	# Begleiter-Faehigkeit: z. B. Hase +1 Kraeuter beim Sammeln, Dachs +1 Stein beim Abbauen
 	var extra: Dictionary = Attributes.companion_ability(me.get("companion", {})).get("yield", {}).get(m["action"], {})
 	for item in extra:
-		y[item] = int(y.get(item, 0)) + int(extra[item])
+		if chosen == "" or item == chosen:
+			y[item] = int(y.get(item, 0)) + int(extra[item])
 	for item in y:
 		me["inv"][item] = mini(me["inv"][item] + y[item], state.carry_limit(m["player"]))
 	if m["action"] == ResourceConfig.ACT_FELL:
@@ -527,6 +567,293 @@ static func _apply_tribe(state: GameState, m: Dictionary) -> void:
 			state.reveal(i, me["pos"])  # Sicht kann wachsen (Rabe, Fuchs, Eule)
 
 
+## Ziel setzen (cell = null loescht es).
+static func make_set_goal(state: GameState, cell: Variant) -> Dictionary:
+	var c = null
+	if cell != null:
+		c = [cell.x, cell.y]
+	return {"type": TYPE_SET_GOAL, "player": state.current_player, "round": state.round_number, "cell": c}
+
+
+## Weg zu einem Ziel ueber mehrere Runden planen (wie Civilization).
+## Liefert {} wenn das Ziel nie erreichbar ist, sonst
+##   {"path": [Vector2i...], "segments": [[Vector2i...], ...], "turns": int, "cost": int}
+## segments[i] = Felder, die in Zug i+1 gelaufen werden (Zug 1 = jetzt, mit
+## den restlichen Schritten; kann leer sein, wenn sie nicht reichen), danach je
+## volle Schritte (Ausdauer). turns = Anzahl Zuege bis zum Ziel.
+## Andere Figuren blockieren nur im laufenden Zug: der Weg darf spaeter durch
+## ihre Felder fuehren (wird beim Weiterlaufen neu berechnet).
+static func plan_route(state: GameState, map: HexMap, player: int, target: Vector2i) -> Dictionary:
+	var me := state.players[player]
+	var start: Vector2i = me["pos"]
+	if target == start or not map.is_walkable(target):
+		return {}
+	var cost := cost_func(state, map)
+	var occupied := state.occupied_cells(player)
+	if occupied.has(target):
+		return {}
+	# Erst mit allen Figuren als Hindernis, sonst ohne (dann zaehlen sie nur jetzt).
+	var path := map.find_path(start, target, occupied, -1, cost)
+	if path.is_empty():
+		path = map.find_path(start, target, [], -1, cost)
+	if path.is_empty():
+		return {}
+	var full := state.move_points(player)
+	var budget: int = me["steps_left"] if player == state.current_player else full
+	var segments: Array = [[]]
+	var used := 0
+	var total := 0
+	var first := true
+	for c in path:
+		var step: int = cost.call(c)
+		if step > full:
+			return {}  # Feld kostet mehr, als ein ganzer Zug hergibt
+		total += step
+		# Im ersten Zug darf kein besetztes Feld betreten werden.
+		var blocked_now: bool = first and occupied.has(c)
+		if used + step > budget or blocked_now:
+			segments.append([])
+			first = false
+			budget = full
+			used = 0
+		used += step
+		segments[-1].append(c)
+	return {"path": path, "segments": segments, "turns": segments.size(), "cost": total}
+
+
+## Zuege fuer "zum Ziel laufen": im ersten Zug so weit es geht, und das Ziel
+## merken, falls es nicht in diesem Zug erreicht wird. {"moves": [...]} oder {"error": ...}.
+static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) -> Dictionary:
+	var plan := plan_route(state, map, state.current_player, target)
+	if plan.is_empty():
+		return {"error": "Feld nicht erreichbar"}
+	var moves: Array[Dictionary] = []
+	var me := state.current()
+	if plan["turns"] > 1 and me.get("goal") != target:
+		moves.append(make_set_goal(state, target))
+	var seg: Array = plan["segments"][0]
+	if not seg.is_empty():
+		var p := []
+		for c in seg:
+			p.append([c.x, c.y])
+		moves.append({"type": TYPE_MOVE, "player": state.current_player, "round": state.round_number,
+			"path": p, "cost": map.path_cost(seg, cost_func(state, map))})
+	if moves.is_empty():
+		return {"error": "Keine Schritte mehr – nächste Runde weiter"}
+	return {"moves": moves, "turns": plan["turns"]}
+
+
+const FEATURE_NAMES := {"combat": "Kampf", "building": "Bauen", "seasons": "Jahreszeiten"}
+
+
+## Ist ein Modus-Feature an? (siehe GameModes; fehlt es, ist es aus)
+static func has_feature(state: GameState, feature: String) -> bool:
+	return bool(state.settings.get("features", {}).get(feature, false))
+
+
+## Ist das Spiel vorbei? Liefert
+##   {"over": bool, "winner": Spielerindex oder -1, "team": bool (alle gewinnen),
+##    "draw": bool, "lost": bool (alle verlieren), "reason": String}
+## Rein aus dem Spielstand berechnet (gleich auf allen Geraeten, replay-fest).
+static func check_winner(state: GameState) -> Dictionary:
+	var res := {"over": false, "winner": -1, "team": false, "draw": false, "lost": false, "reason": ""}
+	if state.players.is_empty():
+		return res
+	var win: Dictionary = state.settings.get("win", {})
+	var type := str(win.get("type", "none"))
+	var rounds := int(win.get("rounds", 0))
+	var limit_reached := rounds > 0 and state.round_number > rounds
+	match type:
+		"ruf":
+			var target := int(win.get("target", 5))
+			var best := _best_player(state, func(p): return GameModes.ruf(p))
+			if GameModes.ruf(state.players[best["index"]]) >= target and not best["tie"]:
+				res["over"] = true
+				res["winner"] = best["index"]
+				res["reason"] = "%s hat %d Ruf erreicht" % [state.players[best["index"]]["name"], target]
+			elif limit_reached:
+				_finish_ranked(res, state, best, "meisten Ruf")
+		"coop":
+			var target := int(win.get("target", 6))
+			var total := 0
+			for p in state.players:
+				total += GameModes.ruf(p)
+			var end := GameModes.first_winter_end(int(state.settings.get("season_length", 0)))
+			if total >= target:
+				res["over"] = true
+				res["team"] = true
+				res["reason"] = "Gemeinsam %d Aufträge erledigt – alle gewinnen!" % target
+			elif (end > 0 and state.round_number > end) or limit_reached:
+				res["over"] = true
+				res["lost"] = true
+				res["reason"] = "Der Winter ist vorbei – nur %d von %d Aufträgen geschafft." % [total, target]
+		_:
+			# "points" und alle anderen mit Rundenlimit: Punkte entscheiden.
+			if limit_reached:
+				_finish_ranked(res, state, _best_player(state, func(p): return GameModes.points(p)), "meisten Punkte")
+	return res
+
+
+static func _best_player(state: GameState, score: Callable) -> Dictionary:
+	var best := 0
+	var tie := false
+	for i in range(1, state.players.size()):
+		var a: int = score.call(state.players[i])
+		var b: int = score.call(state.players[best])
+		if a > b:
+			best = i
+			tie = false
+		elif a == b:
+			tie = true
+	return {"index": best, "tie": tie}
+
+
+static func _finish_ranked(res: Dictionary, state: GameState, best: Dictionary, what: String) -> void:
+	res["over"] = true
+	if best["tie"]:
+		res["draw"] = true
+		res["reason"] = "Rundenlimit erreicht – Gleichstand"
+	else:
+		res["winner"] = best["index"]
+		res["reason"] = "Rundenlimit erreicht – %s hat die %s" % [state.players[best["index"]]["name"], what]
+
+
+## Erkundet = schon einmal in Sichtweite gewesen (Nebel des Krieges, GameState.explored).
+static func is_explored(state: GameState, player: int, cell: Vector2i) -> bool:
+	return state.is_explored(player, cell)
+
+
+## Liegt das Feld gerade in Erkundungsweite (aktueller Bestand sichtbar)?
+static func in_explore_range(state: GameState, player: int, cell: Vector2i) -> bool:
+	return HexMap.distance(state.players[player]["pos"], cell) <= explore_range(state, player)
+
+
+## Was ein Objekt fuer die Anzeige ist: "wood", "stone", "fish" oder "".
+static func resource_icon(kind: String) -> String:
+	if ResourceConfig.is_tree(kind):
+		return "wood"
+	if kind == ResourceConfig.KIND_STONE:
+		return "stone"
+	if kind == ResourceConfig.KIND_PUDDLE or Terrain.is_water(kind):
+		return "fish"
+	return ""
+
+
+## Was der Spieler ueber dieses Objekt weiss (fuer die Ressourcen-Pips).
+## {} = nichts, sonst {"icon", "max", "filled", "known"} (known = aktueller Bestand bekannt).
+static func resource_info(state: GameState, player: int, id: String, kind: String) -> Dictionary:
+	var icon := resource_icon(kind)
+	if icon == "" or state.is_gone(id):
+		return {}
+	var cell := WorldObjects.id_cell(id)
+	var near := in_explore_range(state, player, cell)
+	if not near and (icon == "fish" and kind != ResourceConfig.KIND_PUDDLE or not is_explored(state, player, cell)):
+		return {}
+	var full := ResourceConfig.stock(kind)
+	return {"icon": icon, "max": full, "filled": state.resource_amount(id, kind) if near else 0, "known": near}
+
+
+## Sorten, die man an diesem Objekt gerade sammeln kann (Jahreszeit).
+static func collect_items(state: GameState, kind: String) -> Array:
+	if not ResourceConfig.action_fits(ResourceConfig.ACT_COLLECT, kind):
+		return []
+	return ResourceConfig.yields(ResourceConfig.ACT_COLLECT, kind, state.season()).keys()
+
+
+## Alle Aktionen auf einem Feld fuer das Kontextmenue (Auswahl-Modus), auch
+## die gerade nicht moeglichen mit Grund. Jeder Eintrag:
+##   {"id": String, "text": String, "enabled": bool, "reason": String,
+##    "action": ResourceConfig.ACT_* | "walk" | "village", "item": String, "target": String}
+## Nur fuer den Spieler am Zug (player muss current_player sein, sonst alle aus).
+static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, player: int, cell: Vector2i) -> Array:
+	var out: Array = []
+	var my_turn := player == state.current_player
+	var not_turn := "%s ist dran" % state.current()["name"]
+	var me := state.players[player]
+	# Hinlaufen
+	if map.is_walkable(cell) and cell != me["pos"]:
+		var e := {"id": "walk", "action": ResourceConfig.ACT_WALK, "item": "", "target": "",
+			"text": "Hinlaufen", "enabled": false, "reason": ""}
+		var plan := plan_route(state, map, player, cell)
+		if plan.is_empty():
+			e["reason"] = "Nicht erreichbar"
+		else:
+			var turns: int = plan["turns"]
+			e["text"] = "Hinlaufen" if turns == 1 else "Hinlaufen (%d Runden)" % turns
+			if not my_turn:
+				e["reason"] = not_turn
+			elif plan["segments"][0].is_empty():
+				e["reason"] = "Keine Schritte mehr"
+			else:
+				e["enabled"] = true
+		out.append(e)
+	if objects == null:
+		return out
+	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus)
+	var seen_actions := {}
+	for id in objects.ids_at(cell):
+		var kind := objects.kind(id)
+		if Villages.is_village(kind):
+			var v := {"id": "village", "action": "village", "item": "", "target": id,
+				"text": "Dorf besuchen (%s)" % Villages.animal(kind).get("village", "Dorf"), "enabled": true, "reason": ""}
+			out.append(v)
+			continue
+		for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_FELL, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
+			if not ResourceConfig.action_fits(action, kind) or seen_actions.has(action):
+				continue
+			seen_actions[action] = true
+			var items: Array = [""]
+			if action == ResourceConfig.ACT_COLLECT:
+				items = collect_items(state, kind)
+				if items.is_empty():
+					out.append({"id": "collect", "action": action, "item": "", "target": id,
+						"text": "Sammeln", "enabled": false, "reason": "Jetzt gibt es hier nichts zu sammeln"})
+					continue
+			for item in items:
+				var text: String = ACTION_TEXT[action]
+				if item != "":
+					text += " ▸ " + ResourceConfig.ITEM_NAMES.get(item, item)
+				var e := {"id": action + ("_" + item if item != "" else ""), "action": action, "item": item,
+					"target": id, "text": text, "enabled": false, "reason": ""}
+				if not my_turn:
+					e["reason"] = not_turn
+				else:
+					var r := make_action_at(state, map, objects, cell, action, item)
+					if r.has("error"):
+						e["reason"] = r["error"]
+					else:
+						e["enabled"] = true
+				out.append(e)
+	return out
+
+
+const ACTION_TEXT := {
+	ResourceConfig.ACT_COLLECT: "Sammeln",
+	ResourceConfig.ACT_FELL: "Fällen",
+	ResourceConfig.ACT_MINE: "Abbauen",
+	ResourceConfig.ACT_FISH: "Fischen",
+}
+
+
+## Abgeleitete Werte eines Spielers (aus seinen Attributen).
+static func steps_per_turn(state: GameState, player: int) -> int:
+	return state.move_points(player)
+
+
+static func carry_limit(state: GameState, player: int) -> int:
+	return state.carry_limit(player)
+
+
+static func sight_range(state: GameState, player: int) -> int:
+	return state.sight_range(player)
+
+
+## Erkundungsweite: hier sieht man den aktuellen Bestand der Rohstoffe
+## (halbe Sichtweite, mindestens 1).
+static func explore_range(state: GameState, player: int) -> int:
+	return maxi(1, state.sight_range(player) / 2)
+
+
 ## Spielt eine Liste von Zuegen auf einem Startstand nach. Bricht beim ersten
 ## ungueltigen Zug ab und gibt dann dessen Fehler zurueck.
 static func replay(state: GameState, map: HexMap, moves: Array, objects: WorldObjects = null) -> String:
@@ -570,6 +897,15 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 		m["regrow"] = bool(move["regrow"])
 	if move.has("char") and move["char"] is Dictionary:
 		m["char"] = Attributes.normalize_char(move["char"])
+	if move.has("cost"):
+		m["cost"] = int(move["cost"])
+	if m["type"] == TYPE_SET_GOAL:
+		var raw = move.get("cell")
+		if raw == null:
+			m["cell"] = null
+		else:
+			var c := _cell(raw)
+			m["cell"] = [c.x, c.y]
 	return m
 
 
