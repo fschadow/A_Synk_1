@@ -160,6 +160,12 @@ static func make_end_turn(state: GameState) -> Dictionary:
 ## Gibt "" zurueck, wenn der Zug erlaubt ist, sonst eine Fehlermeldung.
 ## objects wird nur fuer Abbau-Zuege gebraucht.
 static func validate(state: GameState, map: HexMap, move: Dictionary, objects: WorldObjects = null) -> String:
+	if check_winner(state)["over"]:
+		return "Das Spiel ist vorbei"
+	# Zugtypen abgeschalteter Module (z. B. Kampf) gibt es in diesem Modus nicht.
+	var feature: String = Combat.MOVE_FEATURES.get(move.get("type"), "")
+	if feature != "" and not has_feature(state, feature):
+		return "%s ist in diesem Spielmodus aus" % FEATURE_NAMES.get(feature, feature)
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
@@ -198,6 +204,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return _validate_harvest(state, map, move, objects)
 		TYPE_QUEST:
 			return _validate_quest(state, map, move, objects)
+		Combat.TYPE_ATTACK:
+			return Combat.validate(state, map, move)
 		TYPE_SET_GOAL:
 			var raw = move.get("cell")
 			if raw == null:
@@ -451,10 +459,79 @@ static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) ->
 	return {"moves": moves, "turns": plan["turns"]}
 
 
-## Ist ein Modus-Feature an? (Phase 1 baut die Modi aus; bis dahin alles aus,
-## was nicht in settings["features"] steht.)
+const FEATURE_NAMES := {"combat": "Kampf", "building": "Bauen", "seasons": "Jahreszeiten", "fog": "Nebel"}
+
+
+## Ist ein Modus-Feature an? (siehe GameModes; fehlt es, ist es aus)
 static func has_feature(state: GameState, feature: String) -> bool:
 	return bool(state.settings.get("features", {}).get(feature, false))
+
+
+## Ist das Spiel vorbei? Liefert
+##   {"over": bool, "winner": Spielerindex oder -1, "team": bool (alle gewinnen),
+##    "draw": bool, "lost": bool (alle verlieren), "reason": String}
+## Rein aus dem Spielstand berechnet (gleich auf allen Geraeten, replay-fest).
+static func check_winner(state: GameState) -> Dictionary:
+	var res := {"over": false, "winner": -1, "team": false, "draw": false, "lost": false, "reason": ""}
+	if state.players.is_empty():
+		return res
+	var win: Dictionary = state.settings.get("win", {})
+	var type := str(win.get("type", "none"))
+	var rounds := int(win.get("rounds", 0))
+	var limit_reached := rounds > 0 and state.round_number > rounds
+	match type:
+		"ruf":
+			var target := int(win.get("target", 5))
+			var best := _best_player(state, func(p): return GameModes.ruf(p))
+			if GameModes.ruf(state.players[best["index"]]) >= target and not best["tie"]:
+				res["over"] = true
+				res["winner"] = best["index"]
+				res["reason"] = "%s hat %d Ruf erreicht" % [state.players[best["index"]]["name"], target]
+			elif limit_reached:
+				_finish_ranked(res, state, best, "meisten Ruf")
+		"coop":
+			var target := int(win.get("target", 6))
+			var total := 0
+			for p in state.players:
+				total += GameModes.ruf(p)
+			var end := GameModes.first_winter_end(int(state.settings.get("season_length", 0)))
+			if total >= target:
+				res["over"] = true
+				res["team"] = true
+				res["reason"] = "Gemeinsam %d Aufträge erledigt – alle gewinnen!" % target
+			elif (end > 0 and state.round_number > end) or limit_reached:
+				res["over"] = true
+				res["lost"] = true
+				res["reason"] = "Der Winter ist vorbei – nur %d von %d Aufträgen geschafft." % [total, target]
+		_:
+			# "points" und alle anderen mit Rundenlimit: Punkte entscheiden.
+			if limit_reached:
+				_finish_ranked(res, state, _best_player(state, func(p): return GameModes.points(p)), "meisten Punkte")
+	return res
+
+
+static func _best_player(state: GameState, score: Callable) -> Dictionary:
+	var best := 0
+	var tie := false
+	for i in range(1, state.players.size()):
+		var a: int = score.call(state.players[i])
+		var b: int = score.call(state.players[best])
+		if a > b:
+			best = i
+			tie = false
+		elif a == b:
+			tie = true
+	return {"index": best, "tie": tie}
+
+
+static func _finish_ranked(res: Dictionary, state: GameState, best: Dictionary, what: String) -> void:
+	res["over"] = true
+	if best["tie"]:
+		res["draw"] = true
+		res["reason"] = "Rundenlimit erreicht – Gleichstand"
+	else:
+		res["winner"] = best["index"]
+		res["reason"] = "Rundenlimit erreicht – %s hat die %s" % [state.players[best["index"]]["name"], what]
 
 
 ## Spieler steht auf cell: Felder in Erkundungsweite merken (Ressourcen

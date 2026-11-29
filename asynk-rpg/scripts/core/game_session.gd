@@ -15,6 +15,8 @@ signal turn_started(player_index: int, state: GameState)
 signal move_rejected(reason: String)
 ## Eine Karte wurde erzeugt (MapGen-Ergebnis); kommt vor game_started.
 signal map_ready(gen: Dictionary)
+## Spiel vorbei (siehe GameRules.check_winner), einmal pro Spiel.
+signal game_over(result: Dictionary)
 
 const GROUP := "game_session"
 
@@ -65,8 +67,10 @@ func _start() -> void:
 	else:
 		new_game()
 		return
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 func new_game(names: Array = player_names) -> void:
@@ -75,8 +79,10 @@ func new_game(names: Array = player_names) -> void:
 	state = GameState.new_game(names, pick_start_cells(names.size()), GameRules.STEPS_PER_TURN,
 		scene_file_path_or_name(), settings)
 	_save()
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 ## LAN: Client bekommt den Stand vom Host, der Host setzt ein gespeichertes
@@ -104,7 +110,9 @@ func new_game_settings() -> Dictionary:
 	map_settings.merge(Net.lobby.get("map", {}), true)
 	if int(map_settings.get("seed", 0)) == 0:
 		map_settings["seed"] = randi_range(1, 999999)
-	return {"season_length": Net.season_length(), "map": map_settings}
+	var s := GameModes.settings_for(Net.game_mode(), Net.mode_options(), Net.season_length())
+	s["map"] = map_settings
+	return s
 
 
 ## Karte zu den Einstellungen aufbauen: gemalte Karte der Szene oder
@@ -141,8 +149,10 @@ func load_state(s: GameState) -> void:
 		_setup_map(s.settings)
 	state = s
 	_save()
+	_over_emitted = false
 	game_started.emit(state)
 	turn_started.emit(state.current_player, state)
+	check_game_over()
 
 
 ## Freies Startfeld fuer einen neu einsteigenden Spieler.
@@ -323,6 +333,20 @@ func _apply(move: Dictionary) -> void:
 	move_applied.emit(state.history[-1], state)
 	if state.current_player != before_player:
 		turn_started.emit(state.current_player, state)
+	check_game_over()
+
+
+var _over_emitted := false
+
+
+## Meldet game_over, sobald das Spiel vorbei ist (auch nach dem Laden).
+func check_game_over() -> void:
+	if state == null or _over_emitted:
+		return
+	var res := GameRules.check_winner(state)
+	if res["over"]:
+		_over_emitted = true
+		game_over.emit(res)
 
 
 ## true, wenn der alte Einzel-Spielstand existiert (Szene ohne Lobby gestartet).

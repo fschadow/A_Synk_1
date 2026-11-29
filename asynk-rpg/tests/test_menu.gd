@@ -60,6 +60,8 @@ func _run() -> void:
 	SaveStore.dir = "user://test_saves_menu"
 	SaveStore.clear_all()
 	var old_season = Net.load_setting("season_length", Net.DEFAULT_SEASON_LENGTH)
+	var old_mode = Net.load_setting("mode", GameModes.FREI)
+	var old_mode_options = Net.load_setting("mode_options", {})
 
 	# 1. Menue ohne Spielstand: "Weiterspielen" und "Spiel laden" ausgeblendet.
 	get_tree().change_scene_to_file(Glob.MENU_SCENE)
@@ -102,6 +104,17 @@ func _run() -> void:
 	Net.add_local_player("Ben")
 	Net.add_ai_player()
 	Net.set_season_length(5)
+	# Spielmodus ueber die Lobby-Oberflaeche waehlen: Punkte-Rennen, 10 Runden
+	var mode_opt: OptionButton = lobby_menu._mode_option
+	mode_opt.select(GameModes.ORDER.find(GameModes.RENNEN))
+	mode_opt.item_selected.emit(GameModes.ORDER.find(GameModes.RENNEN))
+	check(Net.game_mode() == GameModes.RENNEN, "Lobby: Modus Punkte-Rennen gewaehlt")
+	var limit_opt: OptionButton = lobby_menu._limit_option
+	limit_opt.item_selected.emit(GameModes.ROUND_LIMITS.find(10))
+	check(int(Net.mode_options()["round_limit"]) == 10, "Lobby: Rundenlimit 10")
+	lobby_menu._combat_check.toggled.emit(true)
+	check(bool(Net.mode_options()["combat"]), "Lobby: Kampf eingeschaltet")
+	lobby_menu._combat_check.toggled.emit(false)
 	check(Net.players().size() == 3 and Net.is_ai(2), "Lobby: 2 Menschen + 1 KI")
 	b = _buttons(lobby_menu)
 	check(b.has("Spiel starten") and not b["Spiel starten"].disabled, "Start-Knopf aktiv")
@@ -117,6 +130,8 @@ func _run() -> void:
 		return
 	var s := session.state
 	check(s.players.size() == 3 and s.round_number == 1, "Neues Spiel: 3 Spieler, Runde 1")
+	check(s.settings.get("mode") == GameModes.RENNEN and int(s.settings["win"]["rounds"]) == 10, "Modus-Auswahl steht in den Settings")
+	check(not GameRules.has_feature(s, "combat"), "Kampf aus")
 	check(Net.controls(0) and Net.controls(1) and not Net.controls(2), "Hotseat: beide Menschen hier, KI nicht")
 	check(session.request_end_turn(), "Spieler 1 beendet")
 	check(session.request_end_turn(), "Spieler 2 (Hotseat) beendet")
@@ -147,6 +162,8 @@ func _run() -> void:
 	check(not SaveStore.has_any(), "Spielstand geloescht")
 
 	Net.save_setting("season_length", old_season)
+	Net.save_setting("mode", old_mode)
+	Net.save_setting("mode_options", old_mode_options)
 	_finish()
 
 

@@ -28,6 +28,7 @@ func _init() -> void:
 	test_exploration()
 	test_resource_pips()
 	test_actions_and_collect_item()
+	test_modes()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -800,3 +801,68 @@ func test_actions_and_collect_item() -> void:
 	# KI waehlt Sorte nach Auftrag (Fuchs will Aeste)
 	var s5 := new_state()
 	check(SimpleAI.wanted_item(s5, o, Vector2i(1, 0)) == ResourceConfig.AESTE, "KI sammelt Äste für den Fuchs-Auftrag")
+
+
+func test_modes() -> void:
+	var m := small_map()
+	# Settings je Modus
+	for id in GameModes.ORDER:
+		var st := GameModes.settings_for(id)
+		check(st["mode"] == id and st.has("features") and st.has("win"), "Settings fuer %s" % id)
+	check(GameModes.settings_for(GameModes.ABENTEUER)["features"]["combat"], "Abenteuer: Kampf an")
+	check(not GameModes.settings_for(GameModes.AUFBAU)["features"]["combat"], "Aufbau: Kampf aus")
+	check(not GameModes.settings_for(GameModes.ABENTEUER, {"combat": false})["features"]["combat"], "Kampf im Abenteuer abschaltbar")
+	check(GameModes.settings_for(GameModes.FREI, {"seasons": false}, 10)["season_length"] == 0, "Jahreszeiten aus -> season_length 0")
+	check(GameModes.settings_for(GameModes.KOOP_WINTER, {"seasons": false}, 10)["season_length"] == 10, "Koop braucht Jahreszeiten")
+	check(GameModes.settings_for(GameModes.RENNEN, {"round_limit": 0})["win"]["rounds"] == 20, "Rennen braucht ein Rundenlimit")
+	check(GameModes.settings_for("gibtsnicht")["mode"] == GameModes.FREI, "Unbekannter Modus -> Frei")
+	# Gate: attack je Modus
+	for id in GameModes.ORDER:
+		var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(id))
+		var atk := {"type": Combat.TYPE_ATTACK, "player": 0, "round": 1, "target": "p2"}
+		var err := GameRules.validate(s, m, atk)
+		if GameRules.has_feature(s, "combat"):
+			check(not err.contains("aus"), "%s: Angriff nicht vom Gate abgelehnt" % id)
+		else:
+			check(err.contains("Kampf ist in diesem Spielmodus aus"), "%s: Gate lehnt Angriff ab (%s)" % [id, err])
+	# Alter Spielstand v3 laedt als Frei
+	var old := new_state().to_dict()
+	old["version"] = 3
+	old["settings"] = {"season_length": 5}
+	var loaded := GameState.from_dict(old)
+	check(loaded.settings["mode"] == GameModes.FREI and loaded.settings["win"]["type"] == "none", "v3 -> Frei ohne Ziel")
+	check(loaded.settings["season_length"] == 5 and loaded.settings["features"]["seasons"], "v3 behaelt Jahreszeiten")
+	check(not GameRules.check_winner(loaded)["over"], "Frei: nie vorbei")
+	# check_winner: Aufbau (Ruf)
+	var a := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.AUFBAU))
+	check(not GameRules.check_winner(a)["over"], "Aufbau: am Anfang nicht vorbei")
+	a.players[1]["quests"] = ["q1", "q2", "q3", "q4", "q5"]
+	var ra := GameRules.check_winner(a)
+	check(ra["over"] and ra["winner"] == 1, "Aufbau: 5 Ruf gewinnt (%s)" % ra["reason"])
+	check(GameRules.validate(a, m, GameRules.make_end_turn(a)) == "Das Spiel ist vorbei", "Nach Spielende keine Zuege mehr")
+	# Rennen: nach dem Limit gewinnt der mit den meisten Punkten
+	var r := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.RENNEN, {"round_limit": 10}))
+	r.players[0]["inv"][ResourceConfig.HOLZ] = 3
+	r.players[1]["quests"] = ["q1"]
+	check(not GameRules.check_winner(r)["over"], "Rennen: vor dem Limit nicht vorbei")
+	r.round_number = 11
+	var rr := GameRules.check_winner(r)
+	check(rr["over"] and rr["winner"] == 1, "Rennen: 5 Punkte (Auftrag) schlagen 3 Holz")
+	r.players[0]["inv"][ResourceConfig.HOLZ] = 5
+	check(GameRules.check_winner(r)["draw"], "Rennen: Gleichstand")
+	# Koop: gemeinsam genug Auftraege vor Winterende
+	var k := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	check(not GameRules.check_winner(k)["over"], "Koop: am Anfang nicht vorbei")
+	k.players[0]["quests"] = ["a", "b", "c"]
+	k.players[1]["quests"] = ["d", "e", "f"]
+	var rk := GameRules.check_winner(k)
+	check(rk["over"] and rk["team"], "Koop: 6 Auftraege zusammen -> alle gewinnen")
+	k.players[1]["quests"] = ["d"]
+	k.round_number = GameModes.first_winter_end(2) + 1
+	var lk := GameRules.check_winner(k)
+	check(lk["over"] and lk["lost"], "Koop: Winter vorbei ohne genug Auftraege -> verloren")
+	check(Terrain.season_for(GameModes.first_winter_end(2), 2) == Terrain.WINTER and Terrain.season_for(GameModes.first_winter_end(2) + 1, 2) == Terrain.SPRING, "Winterende richtig berechnet")
+	# Abenteuer: kein Ziel
+	var ab := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.ABENTEUER))
+	check(not GameRules.check_winner(ab)["over"] and GameRules.has_feature(ab, "combat"), "Abenteuer: Kampf an, kein Ziel")
+	check(GameState.from_json(ab.to_json()).settings["mode"] == GameModes.ABENTEUER, "Modus im Spielstand")

@@ -13,6 +13,7 @@ extends Node
 ## Die Lobby gehoert NICHT zum GameState:
 ##   {"id", "lan": bool, "running": bool, "resume": bool,
 ##    "turn_time": Sekunden (0 = aus), "season_length": Runden,
+##    "mode": Spielmodus (GameModes), "mode_options": {combat, seasons, fog, round_limit},
 ##    "map": {"preset", "size", "seed"},
 ##    "players": [{"name", "device", "orig", "peer", "ai", "connected", "new"?}]}
 ## device = Geraet, das den Spieler gerade steuert; orig = Geraet, dem der
@@ -41,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 3
+const PROTOCOL := 4
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -255,6 +256,16 @@ func local_player_count() -> int:
 
 func turn_time() -> int:
 	return int(lobby.get("turn_time", 0))
+
+
+func game_mode() -> String:
+	return str(lobby.get("mode", GameModes.FREI))
+
+
+func mode_options() -> Dictionary:
+	var o := GameModes.default_options(game_mode())
+	o.merge(lobby.get("mode_options", {}), true)
+	return o
 
 
 func season_length() -> int:
@@ -489,6 +500,22 @@ func set_map(settings: Dictionary) -> void:
 	_set_lobby_value("map", settings)
 
 
+## Spielmodus waehlen: Schalter gehen auf die Standardwerte des Modus.
+func set_mode(id: String) -> void:
+	if not GameModes.MODES.has(id) or not is_authority() or lobby["running"]:
+		return
+	lobby["mode_options"] = GameModes.default_options(id)
+	save_setting("mode_options", lobby["mode_options"])
+	_set_lobby_value("mode", id)
+
+
+## Einen Schalter des Modus aendern (combat, seasons, fog, round_limit).
+func set_mode_option(key: String, value: Variant) -> void:
+	var o := mode_options()
+	o[key] = value
+	_set_lobby_value("mode_options", o)
+
+
 func _set_lobby_value(key: String, value: Variant) -> void:
 	if not is_authority() or lobby["running"]:
 		return
@@ -615,7 +642,8 @@ func save_setting(key: String, value: Variant) -> void:
 
 func _empty_lobby() -> Dictionary:
 	return {"players": [], "turn_time": 0, "season_length": DEFAULT_SEASON_LENGTH,
-		"map": {}, "running": false, "resume": false, "lan": false, "id": ""}
+		"map": {}, "mode": GameModes.FREI, "mode_options": GameModes.default_options(GameModes.FREI),
+		"running": false, "resume": false, "lan": false, "id": ""}
 
 
 ## Neue Lobby mit den zuletzt benutzten Einstellungen.
@@ -627,6 +655,13 @@ func _new_lobby(lan: bool) -> Dictionary:
 	l["season_length"] = int(load_setting("season_length", DEFAULT_SEASON_LENGTH))
 	var map_settings = load_setting("map", {})
 	l["map"] = map_settings if map_settings is Dictionary else {}
+	var mode := str(load_setting("mode", GameModes.FREI))
+	l["mode"] = mode if GameModes.MODES.has(mode) else GameModes.FREI
+	var opts := GameModes.default_options(l["mode"])
+	var saved = load_setting("mode_options", {})
+	if saved is Dictionary:
+		opts.merge(saved, true)
+	l["mode_options"] = opts
 	return l
 
 

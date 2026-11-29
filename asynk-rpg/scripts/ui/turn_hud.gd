@@ -33,6 +33,9 @@ var _season_label: Label
 var _last_season := -2
 var _goal_box: HBoxContainer
 var _goal_go: Button
+var _end_overlay: ColorRect
+var _end_label: Label
+var _mode_label: Label
 
 
 func _ready() -> void:
@@ -45,6 +48,7 @@ func _ready() -> void:
 		_session.move_applied.connect(func(_m, s): _refresh(s))
 		_session.turn_started.connect(_on_turn_started)
 		_session.move_rejected.connect(_show_hint)
+		_session.game_over.connect(_on_game_over)
 	Net.lobby_changed.connect(_on_lobby_changed)
 
 
@@ -55,13 +59,13 @@ func _on_lobby_changed() -> void:
 
 ## true, solange der Uebergabe-Bildschirm offen ist: dann keine Eingabe in die Welt.
 func is_blocking() -> bool:
-	return _overlay.visible
+	return _overlay.visible or _end_overlay.visible
 
 
 ## true, wenn der Bildschirmpunkt auf diesem HUD liegt (wichtig fuer Touch,
 ## wo es kein "Maus ist ueber dem Knopf" gibt).
 func covers(screen_pos: Vector2) -> bool:
-	return _overlay.visible or _panel.get_global_rect().has_point(screen_pos) \
+	return _overlay.visible or _end_overlay.visible or _panel.get_global_rect().has_point(screen_pos) \
 		or (_pause_panel.visible and _pause_panel.get_global_rect().has_point(screen_pos))
 
 
@@ -75,6 +79,10 @@ func _build() -> void:
 	_panel.add_child(box)
 	_info = Label.new()
 	box.add_child(_info)
+	_mode_label = Label.new()
+	_mode_label.modulate = MenuStyle.ACCENT
+	_mode_label.visible = false
+	box.add_child(_mode_label)
 	_season_label = Label.new()
 	_season_label.visible = false
 	_season_label.modulate = Color(0.85, 0.95, 1.0)
@@ -177,6 +185,34 @@ func _build() -> void:
 	go.pressed.connect(func(): _overlay.visible = false)
 	obox.add_child(MenuStyle.touch(go))
 
+	# --- Spielende ---
+	_end_overlay = ColorRect.new()
+	_end_overlay.color = Color(0, 0, 0, 0.85)
+	_end_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_end_overlay.visible = false
+	add_child(_end_overlay)
+	var ecenter := CenterContainer.new()
+	ecenter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_overlay.add_child(ecenter)
+	var ebox := VBoxContainer.new()
+	ebox.add_theme_constant_override("separation", 24)
+	ecenter.add_child(ebox)
+	_end_label = Label.new()
+	_end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_label.add_theme_font_size_override("font_size", 32)
+	_end_label.add_theme_color_override("font_color", MenuStyle.ACCENT)
+	ebox.add_child(_end_label)
+	var look := Button.new()
+	look.text = "Karte ansehen"
+	look.pressed.connect(func(): _end_overlay.visible = false)
+	ebox.add_child(MenuStyle.touch(look))
+	var to_menu := Button.new()
+	to_menu.text = "Hauptmenü"
+	to_menu.add_theme_font_size_override("font_size", 24)
+	to_menu.pressed.connect(func(): Glob.go_to_menu())
+	ebox.add_child(MenuStyle.touch(to_menu))
+
 
 func _process(_delta: float) -> void:
 	var left := Net.time_left()
@@ -202,8 +238,45 @@ func _refresh(state: GameState) -> void:
 		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte" % [state.round_number, who, me["steps_left"]]
 	_end_button.disabled = not Net.controls(state.current_player) or Net.is_paused(state)
 	_refresh_goal(state)
+	_refresh_mode(state)
 	_refresh_season(state)
 	_refresh_pause(state)
+
+
+## Modus und Fortschritt zum Ziel (Ruf, Punkte, Runden).
+func _refresh_mode(state: GameState) -> void:
+	var mode := GameModes.get_mode(str(state.settings.get("mode", GameModes.FREI)))
+	var win: Dictionary = state.settings.get("win", {})
+	var parts := [mode["name"]]
+	var me := state.players[ResourcePips.viewer(state)]
+	match str(win.get("type", "none")):
+		"ruf":
+			parts.append("Ruf %d/%d" % [GameModes.ruf(me), int(win.get("target", 5))])
+		"points":
+			parts.append("%d Punkte" % GameModes.points(me))
+		"coop":
+			var total := 0
+			for p in state.players:
+				total += GameModes.ruf(p)
+			parts.append("Aufträge %d/%d" % [total, int(win.get("target", 6))])
+	if int(win.get("rounds", 0)) > 0:
+		parts.append("Runde %d/%d" % [state.round_number, int(win["rounds"])])
+	_mode_label.text = " · ".join(parts)
+	_mode_label.visible = str(state.settings.get("mode", GameModes.FREI)) != GameModes.FREI or int(win.get("rounds", 0)) > 0
+
+
+func _on_game_over(result: Dictionary) -> void:
+	var title := "Spiel vorbei"
+	if result["team"]:
+		title = "Geschafft!"
+	elif result["lost"]:
+		title = "Leider verloren"
+	elif result["winner"] >= 0:
+		title = "%s gewinnt!" % _session.state.players[result["winner"]]["name"]
+	_end_label.text = "%s
+%s" % [title, result["reason"]]
+	_overlay.visible = false
+	_end_overlay.visible = true
 
 
 func _refresh_goal(state: GameState) -> void:

@@ -11,7 +11,8 @@ const FORMAT_VERSION := 4
 var map_id: String = ""
 ## Spiel-Einstellungen, die die Regeln beeinflussen (gleich auf allen Geraeten):
 ## {"season_length": Runden (0 = ohne Jahreszeiten),
-##  "map": {"preset", "size", "seed"}}  (siehe MapGen)
+##  "map": {"preset", "size", "seed"},  (siehe MapGen)
+##  "mode": id, "features": {...}, "win": {...}}  (siehe GameModes)
 var settings: Dictionary = {}
 ## Laufende Runde, beginnt bei 1. Eine Runde ist vorbei, wenn alle einmal dran waren.
 var round_number: int = 1
@@ -37,7 +38,7 @@ static func new_game(names: Array, start_cells: Array, steps_per_turn: int, p_ma
 	assert(names.size() == start_cells.size())
 	var s := GameState.new()
 	s.map_id = p_map_id
-	s.settings = p_settings.duplicate(true)
+	s.settings = GameModes.migrate(p_settings.duplicate(true))
 	for i in names.size():
 		s.players.append({
 			"id": "p%d" % (i + 1),
@@ -136,7 +137,8 @@ static func from_dict(d: Dictionary) -> GameState:
 	var s := GameState.new()
 	s.map_id = str(d.get("map_id", ""))
 	var raw_settings = d.get("settings", {})
-	s.settings = raw_settings if raw_settings is Dictionary else {}
+	# Aeltere Staende ohne Modus spielen als "Frei" (bisheriges Verhalten).
+	s.settings = GameModes.migrate(raw_settings if raw_settings is Dictionary else {})
 	s.round_number = int(d.get("round", 1))
 	s.current_player = int(d.get("current_player", 0))
 	for p in d.get("players", []):

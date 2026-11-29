@@ -226,5 +226,13 @@ func _ready() -> void:
 				pressed += 1
 		check(Glob.CurStatus == st and pressed == 1, "Umschalten auf %s: genau ein Knopf aktiv" % st)
 
+	# --- Spielende: Aufbau-Modus, Ruf erreicht -> Endbildschirm, keine Zuege mehr ---
+	s.settings["mode"] = GameModes.AUFBAU
+	s.settings["win"] = {"type": "ruf", "target": 1, "rounds": 0}
+	s.players[0]["quests"] = ["x"]
+	session.check_game_over()
+	check(hud._end_overlay.visible and hud._end_label.text.contains(s.players[0]["name"]), "Endbildschirm: " + hud._end_label.text)
+	check(not session.request_end_turn(), "Nach Spielende keine Zuege")
+
 	print("Hotseat-Test: %s" % ("OK" if _failures == 0 else "%d Fehler" % _failures))
 	get_tree().quit(1 if _failures > 0 else 0)
