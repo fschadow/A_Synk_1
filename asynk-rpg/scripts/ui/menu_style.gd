@@ -98,3 +98,14 @@ static func button_style(color: Color) -> StyleBoxFlat:
 	s.set_corner_radius_all(10)
 	s.set_content_margin_all(12)
 	return s
+
+
+## Mindesthoehe fuer Knoepfe im Spiel (Basis-Pixel; mit UiScale ca. 9 mm am Handy).
+const TOUCH_MIN := 48.0
+
+
+## Knopf touchgross machen (HUD, Dialoge).
+static func touch(b: Button) -> Button:
+	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, TOUCH_MIN)
+	b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, TOUCH_MIN)
+	return b

@@ -22,6 +22,7 @@ func _init() -> void:
 	test_map_gen()
 	test_villages()
 	test_web_server()
+	test_ui_scale()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -479,3 +480,24 @@ func test_web_server() -> void:
 	var s := new_state()
 	check(not s.to_json(false).contains("\t") and s.to_json().contains("\t"),"to_json(false) ohne Einrueckung")
 	check(LanDiscovery.url_host("fe80::1") == "[fe80::1]" and LanDiscovery.url_host("192.168.1.2") == "192.168.1.2", "IPv6 in Klammern")
+
+
+func test_ui_scale() -> void:
+	var ui := preload("res://scripts/ui/ui_scale.gd")
+	# PC, 96 dpi, Fenster 1280x720: 1 Basis-Pixel = 1 Pixel
+	check(is_equal_approx(ui.compute(Vector2(1280, 720), 96, "pc"), 1.0), "PC 96 dpi -> 1.0")
+	# 4K-Monitor mit 150 % Windows-Skalierung: 1.5, also nicht winzig
+	check(is_equal_approx(ui.compute(Vector2(3840, 2160), 144, "pc"), 1.5), "4K/150 %% -> 1.5")
+	# Grosser Monitor, Vollbild 1440p bei 96 dpi: bleibt 1.0 (nicht riesig)
+	check(is_equal_approx(ui.compute(Vector2(2560, 1440), 96, "pc"), 1.0), "1440p 96 dpi -> 1.0")
+	# Handy quer 2400x1080, 420 dpi: physisch 2.6, Menues muessen passen -> 2.0
+	var phone := ui.compute(Vector2(2400, 1080), 420, "android")
+	check(is_equal_approx(phone, 2.0), "Handy quer -> 2.0 (%s)" % phone)
+	check(1080.0 / phone >= ui.MIN_SHORT - 0.1, "Handy: mindestens 540 Basis-Pixel hoch")
+	# Hochkant gleich gross
+	check(is_equal_approx(ui.compute(Vector2(1080, 2400), 420, "android"), phone), "Handy hochkant wie quer")
+	# Tablet 2560x1600, 320 dpi: 2.0
+	check(is_equal_approx(ui.compute(Vector2(2560, 1600), 320, "android"), 2.0), "Tablet -> 2.0")
+	# Eigene Stufe wirkt mit
+	check(is_equal_approx(ui.compute(Vector2(1280, 720), 96, "pc", 1.5), 1.5), "Stufe 150 Prozent")
+	check(ui.compute(Vector2(100, 100), 96, "pc") >= 0.25, "Nie kleiner als 0.25")

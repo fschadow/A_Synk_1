@@ -26,6 +26,13 @@ func _buttons(root: Node) -> Dictionary:
 	return out
 
 
+func _visible_button(root: Node, text: String) -> Button:
+	for btn in root.find_children("*", "Button", true, false):
+		if btn.text == text and btn.is_visible_in_tree():
+			return btn
+	return null
+
+
 func _wait_for_scene(path: String) -> Node:
 	for i in 60:
 		await get_tree().process_frame
@@ -63,9 +70,29 @@ func _run() -> void:
 		check(b.has(t), "Button fehlt: " + t)
 	check(not b["Weiterspielen"].visible and not b["Spiel laden"].visible, "Weiterspielen/Laden sichtbar ohne Spielstand")
 	b["Google Drive verbinden"].pressed.emit()
-	check(b["Zurück"].is_visible_in_tree(), "Drive-Seite nicht sichtbar")
-	b["Zurück"].pressed.emit()
+	var back := _visible_button(menu, "Zurück")
+	check(back != null, "Drive-Seite nicht sichtbar")
+	if back:
+		back.pressed.emit()
 	check(b["Neues Spiel"].is_visible_in_tree(), "Zurueck zur Hauptseite klappt nicht")
+	# Einstellungen: Groesse der Oberflaeche einstellen (wird gespeichert)
+	var old_scale: float = UiScale.user_factor
+	b["Einstellungen"].pressed.emit()
+	check(b.has("Größer") and b["Größer"].is_visible_in_tree(), "Einstellungsseite nicht sichtbar")
+	UiScale.set_user_factor(1.0)
+	b["Größer"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 1.15), "Größer -> 115 %")
+	var cfg := ConfigFile.new()
+	cfg.load(UiScale.SETTINGS)
+	check(is_equal_approx(float(cfg.get_value("ui", "scale", 0.0)), 1.15), "Stufe in settings.cfg gespeichert")
+	b["Kleiner"].pressed.emit()
+	b["Kleiner"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 0.9), "Kleiner -> 90 %")
+	UiScale.set_user_factor(old_scale)
+	back = _visible_button(menu, "Zurück")
+	if back:
+		back.pressed.emit()
+	check(b["Neues Spiel"].is_visible_in_tree(), "Zurueck aus den Einstellungen klappt nicht")
 
 	# 2. Neues Spiel -> lokale Lobby
 	b["Neues Spiel"].pressed.emit()

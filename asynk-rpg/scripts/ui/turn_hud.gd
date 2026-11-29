@@ -81,18 +81,18 @@ func _build() -> void:
 	_end_button = Button.new()
 	_end_button.text = "Zug beenden"
 	_end_button.pressed.connect(func(): _session.request_end_turn())
-	box.add_child(_end_button)
+	box.add_child(MenuStyle.touch(_end_button))
 	var focus := Button.new()
 	focus.text = "Zur Figur"
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(focus)
+	box.add_child(MenuStyle.touch(focus))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true
 	menu.pressed.connect(func(): Glob.go_to_menu())
 	menu.mouse_entered.connect(func(): Glob.MouseOnUI = true)
-	box.add_child(menu)
+	box.add_child(MenuStyle.touch(menu))
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.custom_minimum_size.x = 260
@@ -125,11 +125,11 @@ func _build() -> void:
 	_wait_button.pressed.connect(func():
 		_waiting_for = _session.state.current_player
 		_refresh(_session.state))
-	buttons.add_child(_wait_button)
+	buttons.add_child(MenuStyle.touch(_wait_button))
 	_ai_button = Button.new()
 	_ai_button.text = "KI übernimmt"
 	_ai_button.pressed.connect(func(): Net.set_ai(_session.state.current_player, true))
-	buttons.add_child(_ai_button)
+	buttons.add_child(MenuStyle.touch(_ai_button))
 
 	# --- Uebergabe-Bildschirm (Hotseat) ---
 	_overlay = ColorRect.new()
@@ -152,7 +152,7 @@ func _build() -> void:
 	go.text = "Los geht's"
 	go.add_theme_font_size_override("font_size", 28)
 	go.pressed.connect(func(): _overlay.visible = false)
-	obox.add_child(go)
+	obox.add_child(MenuStyle.touch(go))
 
 
 func _process(_delta: float) -> void:
