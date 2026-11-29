@@ -36,6 +36,9 @@ var alliances: Dictionary = {}
 var needs_done: Dictionary = {}
 ## Erkundete Felder (Nebel des Krieges): Spieler-ID -> {"x,y": 1}
 var explored: Dictionary = {}
+## Offene Handelsangebote zwischen Spielern (siehe Trade)
+var offers: Array = []
+var offer_seq: int = 0
 
 
 ## steps_per_turn wird nicht mehr benutzt (Bewegung kommt aus den Attributen),
@@ -195,6 +198,8 @@ func to_dict() -> Dictionary:
 		"alliances": alliances.duplicate(true),
 		"needs_done": needs_done.duplicate(true),
 		"explored": explored.duplicate(true),
+		"offers": offers.duplicate(true),
+		"offer_seq": offer_seq,
 	}
 
 
@@ -231,6 +236,15 @@ static func from_dict(d: Dictionary) -> GameState:
 	s.relations = _int_values(d.get("relations", {}))
 	s.alliances = _int_values(d.get("alliances", {}))
 	s.needs_done = _dict(d.get("needs_done", {})).duplicate(true)
+	s.offer_seq = int(d.get("offer_seq", 0))
+	for o in d.get("offers", []):
+		if o is Dictionary:
+			var clean := {"id": str(o["id"]), "from": int(o["from"]), "to": int(o["to"]), "round": int(o.get("round", 1)),
+				"give": {}, "want": {}, "give_map": str(o.get("give_map", "")), "want_map": str(o.get("want_map", ""))}
+			for side in ["give", "want"]:
+				for item in o.get(side, {}):
+					clean[side][str(item)] = int(o[side][item])
+			s.offers.append(clean)
 	for pid in _dict(d.get("explored", {})):
 		var seen := {}
 		for key in d["explored"][pid]:

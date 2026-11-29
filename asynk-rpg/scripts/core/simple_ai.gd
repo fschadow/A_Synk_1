@@ -9,10 +9,33 @@ extends RefCounted
 const ACTIONS := [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]
 
 
+## Antworten auf Handelsangebote an die KI: annehmen, wenn sie mindestens so
+## viele Rohstoffe bekommt wie sie hergibt (Karten zaehlen als 1) und es geht,
+## sonst ablehnen. Liefert hoechstens einen Zug.
+static func offer_reply(state: GameState) -> Dictionary:
+	for o in Trade.open_to(state, state.current_player):
+		var gain := 0
+		var loss := 0
+		for item in o["give"]:
+			gain += int(o["give"][item])
+		for item in o["want"]:
+			loss += int(o["want"][item])
+		gain += 1 if o["give_map"] != "" else 0
+		loss += 1 if o["want_map"] != "" else 0
+		var accept := {"type": GameRules.TYPE_ACCEPT, "player": state.current_player, "round": state.round_number, "offer": o["id"]}
+		if gain >= loss and Trade.validate_accept(state, accept) == "":
+			return accept
+		return {"type": GameRules.TYPE_WITHDRAW, "player": state.current_player, "round": state.round_number, "offer": o["id"]}
+	return {}
+
+
 ## Die naechsten Zuege fuer den Spieler, der dran ist (Hinlaufen + Abbauen),
 ## oder [] wenn nichts Sinnvolles mehr geht. Dann soll der Zug enden.
 static func next_moves(state: GameState, map: HexMap, objects: WorldObjects) -> Array:
 	var me := state.current()
+	var reply := offer_reply(state)
+	if not reply.is_empty():
+		return [reply]
 	var steps: int = me["steps_left"]
 	if steps < ResourceConfig.ACTION_STEP_COST:
 		return []

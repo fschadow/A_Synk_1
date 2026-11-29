@@ -11,6 +11,10 @@ extends Control
 signal focus_requested
 ## "Charakter" gedrueckt: Charakterbogen zeigen.
 signal sheet_requested
+## "Handel" gedrueckt: Handel mit Spielern oeffnen.
+signal trade_requested
+## "Vorräte" gedrueckt: Vorratszahlen auf der Karte an/aus.
+signal overlay_requested
 
 var _session: GameSession
 var _info: Label
@@ -33,6 +37,8 @@ var _season_label: Label
 var _last_season := -2
 var _weather_label: Label
 var _last_weather := "-"
+var _trade_button: Button
+var _overlay_button: Button
 
 
 func _ready() -> void:
@@ -95,6 +101,17 @@ func _build() -> void:
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(focus)
+	_trade_button = Button.new()
+	_trade_button.text = "Handel"
+	_trade_button.pressed.connect(func(): trade_requested.emit())
+	_trade_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(_trade_button)
+	_overlay_button = Button.new()
+	_overlay_button.text = "Vorräte zeigen"
+	_overlay_button.toggle_mode = true
+	_overlay_button.toggled.connect(func(_on): overlay_requested.emit())
+	_overlay_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(_overlay_button)
 	var sheet := Button.new()
 	sheet.text = "Charakter"
 	sheet.pressed.connect(func(): sheet_requested.emit())
@@ -191,6 +208,9 @@ func _refresh(state: GameState) -> void:
 	else:
 		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte" % [state.round_number, who, me["steps_left"]]
 	_end_button.disabled = not Net.controls(state.current_player) or Net.is_paused(state)
+	var offers := Trade.open_to(state, state.current_player).size()
+	_trade_button.text = "Handel (%d neu)" % offers if offers > 0 else "Handel"
+	_trade_button.visible = state.players.size() > 1
 	_refresh_season(state)
 	_refresh_pause(state)
 
@@ -270,6 +290,10 @@ func _refresh_pause(state: GameState) -> void:
 func _on_turn_started(player_index: int, state: GameState) -> void:
 	_refresh(state)
 	_hint.text = ""
+	var offers := Trade.open_to(state, player_index).size()
+	if offers > 0 and Net.controls(player_index):
+		_show_hint("%s hat %d Handelsangebot%s – siehe „Handel“." % [state.players[player_index]["name"], offers,
+			"" if offers == 1 else "e"], 5.0)
 	var show := false
 	if Net.is_active():
 		# Nur wenn auf DIESEM Geraet mehrere Spieler sitzen und jetzt ein anderer dran ist.

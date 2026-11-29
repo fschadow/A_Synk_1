@@ -14,6 +14,8 @@ extends RefCounted
 ##   {"type": "recruit",  ..., "target": "x,y,V"}      (Begleiter, ab "vertraut")
 ##   {"type": "dismiss",  "player": 0, "round": 2}     (Begleiter entlassen)
 ##   {"type": "store",    ..., "item": "holz", "amount": 3}  (Lager: + einlagern, - auslagern)
+##   {"type": "offer",    ..., "to": 1, "give": {..}, "want": {..}, "give_map": "near", "want_map": ""}
+##   {"type": "accept",   ..., "offer": "o3"}   /   {"type": "withdraw", ..., "offer": "o3"}
 ##
 ## "join": ein neuer Spieler steigt in ein laufendes Spiel ein (nur der Host
 ## erzeugt diesen Zug). Er kommt ans Ende der Zugreihenfolge.
@@ -40,6 +42,9 @@ const TYPE_PICKUP := "pickup"
 const TYPE_RECRUIT := "recruit"
 const TYPE_DISMISS := "dismiss"
 const TYPE_STORE := "store"
+const TYPE_OFFER := "offer"
+const TYPE_ACCEPT := "accept"
+const TYPE_WITHDRAW := "withdraw"
 ## Zuege bei einem Tier-Stamm (Figur muss im oder am Dorf stehen, kostet keine Schritte).
 const TRIBE_TYPES := [TYPE_QUEST, TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT]
 const MAX_PLAYERS := 20
@@ -221,6 +226,12 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return "" if not state.players[player].get("companion", {}).is_empty() else "Du hast keinen Begleiter"
 		TYPE_STORE:
 			return _validate_store(state, move)
+		TYPE_OFFER:
+			return Trade.validate_offer(state, move)
+		TYPE_ACCEPT:
+			return Trade.validate_accept(state, move)
+		TYPE_WITHDRAW:
+			return Trade.validate_withdraw(state, move)
 		_:
 			return "Unbekannter Zugtyp %s" % move.get("type")
 
@@ -423,6 +434,12 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			var me := state.players[m["player"]]
 			me["inv"][m["item"]] -= m["amount"]
 			me["store"][m["item"]] += m["amount"]
+		TYPE_OFFER:
+			Trade.apply_offer(state, m)
+		TYPE_ACCEPT:
+			Trade.apply_accept(state, m)
+		TYPE_WITHDRAW:
+			Trade.apply_withdraw(state, m)
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
 			var q := Villages.quest_by_id(m["quest"])
@@ -534,13 +551,19 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):
 		var c := _cell(move["pos"])
 		m["pos"] = [c.x, c.y]
-	for key in ["cost", "amount", "points", "index"]:
+	for key in ["give", "want"]:
+		if move.has(key) and move[key] is Dictionary:
+			var items := {}
+			for item in move[key]:
+				items[str(item)] = int(move[key][item])
+			m[key] = items
+	for key in ["cost", "amount", "points", "index", "to"]:
 		if move.has(key):
 			m[key] = int(move[key])
 	if move.has("regrow"):

@@ -19,6 +19,9 @@ var camp_view: CampView
 var weather_view: WeatherView
 var _store_dialog: StoreDialog
 var _sheet: CharacterSheet
+var _trade: TradeDialog
+var tile_info: TileInfoPanel
+var overlay: ResourceOverlay
 
 
 func _ready() -> void:
@@ -41,6 +44,13 @@ func _ready() -> void:
 	camp_view = CampView.new()
 	camp_view.name = "CampView"
 	add_child(camp_view)
+	_trade = TradeDialog.new()
+	_trade.name = "TradeDialog"
+	$CanvasLayer.add_child(_trade)
+	Hud.trade_requested.connect(func(): _trade.open())
+	tile_info = TileInfoPanel.new()
+	tile_info.name = "TileInfo"
+	$CanvasLayer.add_child(tile_info)
 	_sheet = CharacterSheet.new()
 	_sheet.name = "CharacterSheet"
 	$CanvasLayer.add_child(_sheet)
@@ -54,6 +64,12 @@ func _ready() -> void:
 	village_view = VillageView.new()
 	village_view.name = "VillageView"
 	add_child(village_view)
+	tile_info.setup(Session, fog)
+	overlay = ResourceOverlay.new()
+	overlay.name = "ResourceOverlay"
+	Session.terrain.get_parent().add_child.call_deferred(overlay)
+	overlay.setup(Session, fog)
+	Hud.overlay_requested.connect(func(): overlay.toggle())
 	_village_dialog = VillageDialog.new()
 	_village_dialog.name = "VillageDialog"
 	$CanvasLayer.add_child(_village_dialog)
@@ -65,11 +81,14 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible or _sheet.visible:
+	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible or _sheet.visible or _trade.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()
 		return
+	# Am PC: Feld unter der Maus im Info-Fenster zeigen
+	if event is InputEventMouseMotion and not Ui.covers(event.position) and not Hud.covers(event.position):
+		tile_info.show_cell(_cell_at(event.position))
 	if Input.is_action_just_pressed("MOUSE_BUTTON_LEFT") or (event is InputEventScreenTouch and event.pressed):
 		StartMousPos = event.position
 	if Input.is_action_just_released("MOUSE_BUTTON_LEFT") and StartMousPos.distance_to(event.position) < 10:
@@ -81,8 +100,8 @@ func _input(event: InputEvent) -> void:
 func _on_tap(screen_pos: Vector2) -> void:
 	if Ui.covers(screen_pos) or Hud.covers(screen_pos) or _any_unit_moving():
 		return
-	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
-	var cell: Vector2i = Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
+	var cell := _cell_at(screen_pos)
+	tile_info.show_cell(cell)
 	# Tippen auf ein Tier-Dorf oeffnet den Dialog (egal welche Faehigkeit).
 	for id in Session.objects.ids_at(cell):
 		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE and not fog.is_fogged(Session.state, cell):
@@ -105,6 +124,11 @@ func _on_tap(screen_pos: Vector2) -> void:
 		_fell_dialog.popup_centered()
 		return
 	Session.request_action(cell, action)
+
+
+func _cell_at(screen_pos: Vector2) -> Vector2i:
+	var world_pos := get_canvas_transform().affine_inverse() * screen_pos
+	return Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
 
 
 ## Warnung vor dem Faellen: Einzelbaum, Waldbaum (waechst nach) oder letzter Baum des Waldes.

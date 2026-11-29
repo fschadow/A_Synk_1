@@ -235,6 +235,20 @@ func request_store(item: String, amount: int) -> bool:
 		"item": item, "amount": amount}])
 
 
+## Handel mit Spielern: Angebot machen, annehmen, ablehnen/zurueckziehen.
+func request_offer(to: int, give: Dictionary, want: Dictionary, give_map := "", want_map := "") -> bool:
+	if not _may_act():
+		return false
+	return _request([Trade.make_offer(state, to, give, want, give_map, want_map)])
+
+
+func request_offer_answer(offer_id: String, accept: bool) -> bool:
+	if not _may_act():
+		return false
+	return _request([{"type": GameRules.TYPE_ACCEPT if accept else GameRules.TYPE_WITHDRAW,
+		"player": state.current_player, "round": state.round_number, "offer": offer_id}])
+
+
 func request_dismiss() -> bool:
 	if not _may_act():
 		return false

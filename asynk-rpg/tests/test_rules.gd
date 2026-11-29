@@ -26,6 +26,8 @@ func _init() -> void:
 	test_diplomacy()
 	test_land_and_forest()
 	test_weather()
+	test_player_trade()
+	test_tile_info()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -621,3 +623,74 @@ func test_weather() -> void:
 			clear = s.sight_range(0)
 	check(foggy >= 1 and (clear < 0 or foggy <= clear), "Nebel verringert die Sicht (%d statt %d)" % [foggy, clear])
 	check(s.forecast() != "" , "Vorhersage gibt ein Wetter")
+
+
+func test_player_trade() -> void:
+	var m := small_map()
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	s.players[0]["inv"]["holz"] = 4
+	s.players[1]["inv"]["fisch"] = 3
+	# A bietet 3 Holz + Karte der Umgebung gegen 2 Fisch
+	var offer := Trade.make_offer(s, 1, {"holz": 3}, {"fisch": 2}, Trade.MAP_NEAR, Trade.MAP_NONE)
+	check(GameRules.validate(s, m, offer) == "", "Angebot machen geht")
+	check(GameRules.validate(s, m, Trade.make_offer(s, 0, {"holz": 1}, {})) != "", "Nicht an sich selbst")
+	check(GameRules.validate(s, m, Trade.make_offer(s, 1, {"holz": 9}, {})) != "", "Nicht mehr anbieten als man hat")
+	check(GameRules.validate(s, m, Trade.make_offer(s, 1, {}, {})) != "", "Leeres Angebot abgelehnt")
+	GameRules.apply(s, offer)
+	check(s.offers.size() == 1 and s.offers[0]["id"] == "o1", "Angebot liegt offen")
+	var id: String = s.offers[0]["id"]
+	var accept := {"type": GameRules.TYPE_ACCEPT, "player": 0, "round": s.round_number, "offer": id}
+	check(GameRules.validate(s, m, accept) != "", "Nur der Empfaenger kann annehmen")
+	check(not s.is_explored(1, Vector2i(0, 0)), "B kennt A's Gegend noch nicht")
+	check(Trade.new_cells(s, 0, 1, Trade.MAP_NEAR) > 0, "Karte bringt B neue Felder")
+	GameRules.apply(s, GameRules.make_end_turn(s))  # B ist dran
+	accept["player"] = 1
+	accept["round"] = s.round_number
+	check(GameRules.validate(s, m, accept) == "", "B kann annehmen")
+	GameRules.apply(s, accept)
+	check(s.players[0]["inv"]["holz"] == 1 and s.players[1]["inv"]["holz"] == 3, "Holz gewechselt")
+	check(s.players[1]["inv"]["fisch"] == 1 and s.players[0]["inv"]["fisch"] == 2, "Fisch gewechselt")
+	check(s.is_explored(1, Vector2i(0, 0)), "B kennt jetzt A's Gegend (Karte gehandelt)")
+	check(s.offers.is_empty(), "Angebot erledigt")
+	# Angebot, das beim Annehmen nicht mehr erfuellbar ist
+	var t := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	t.players[0]["inv"]["stein"] = 2
+	GameRules.apply(t, Trade.make_offer(t, 1, {"stein": 2}, {}, Trade.MAP_NONE, Trade.MAP_ALL))
+	t.players[0]["inv"]["stein"] = 0
+	GameRules.apply(t, GameRules.make_end_turn(t))
+	var acc := {"type": GameRules.TYPE_ACCEPT, "player": 1, "round": t.round_number, "offer": "o1"}
+	check(GameRules.validate(t, m, acc) != "", "Geber hat die Steine nicht mehr: nicht annehmbar")
+	var no := {"type": GameRules.TYPE_WITHDRAW, "player": 1, "round": t.round_number, "offer": "o1"}
+	check(GameRules.validate(t, m, no) == "", "Ablehnen geht")
+	GameRules.apply(t, no)
+	check(t.offers.is_empty(), "Abgelehnt = weg")
+	check(GameState.from_json(s.to_json()).offer_seq == 1, "Angebotszaehler ueberlebt JSON")
+	# KI nimmt faire Angebote an, unfaire nicht
+	var k := GameState.new_game(["A", "KI"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	k.players[0]["inv"]["obst"] = 3
+	k.players[1]["inv"]["stein"] = 3
+	GameRules.apply(k, Trade.make_offer(k, 1, {"obst": 2}, {"stein": 1}))
+	GameRules.apply(k, Trade.make_offer(k, 1, {"obst": 1}, {"stein": 3}))
+	GameRules.apply(k, GameRules.make_end_turn(k))
+	var r1 := SimpleAI.offer_reply(k)
+	check(r1["type"] == GameRules.TYPE_ACCEPT, "KI nimmt faires Angebot an")
+	GameRules.apply(k, r1)
+	var r2 := SimpleAI.offer_reply(k)
+	check(r2["type"] == GameRules.TYPE_WITHDRAW, "KI lehnt unfaires Angebot ab")
+
+
+func test_tile_info() -> void:
+	var m := land_map()
+	var o := WorldObjects.from_dict({"1,1,L": "tree_apple", "4,4,R": "ore", "0,4,L": "herbs"})
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t")
+	var text := TileInfo.describe(s, m, o, Vector2i(1, 1), -1)
+	check(text.contains("Wald") and text.contains("2 Schritte"), "Info: Gelaende und Schritte (%s)" % text.get_slice("
+", 0))
+	check(text.contains("Apfelbaum: 3/3") and text.contains("Sammeln: Äste + Obst"), "Info: Baum mit Vorrat und Ertrag")
+	check(TileInfo.describe(s, m, o, Vector2i(4, 4), -1).contains("Erzader: 3/3"), "Info: Erz")
+	check(TileInfo.describe(s, m, o, Vector2i(4, 4), 0) == "Unerkundet", "Info: Unerkundetes bleibt verborgen")
+	check(TileInfo.describe(s, m, o, Vector2i(0, 0), -1).contains("Lager von A"), "Info: Lager")
+	s.resources["1,1,L"] = {"amount": 1, "since": 1, "gone": false}
+	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("1/3 · +1 in"), "Info: Nachwachsen")
+	s.resources["1,1,L"] = {"amount": 0, "since": 1, "gone": true, "regrow": true}
+	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("wächst in 8 Runden nach"), "Info: gefaellter Waldbaum")
