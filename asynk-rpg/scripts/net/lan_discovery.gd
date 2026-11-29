@@ -33,6 +33,8 @@ func is_searching() -> bool:
 ## Host: ab jetzt Suchanfragen beantworten. info_func liefert das Dictionary.
 func start_host(info_func: Callable) -> bool:
 	stop_host()
+	if OS.has_feature("web"):
+		return false
 	_host_udp = PacketPeerUDP.new()
 	if _host_udp.bind(port) != OK:
 		push_warning("LanDiscovery: Port %d belegt, Spiel ist nur per IP erreichbar" % port)
@@ -50,6 +52,8 @@ func stop_host() -> void:
 
 func start_search() -> void:
 	stop_search()
+	if OS.has_feature("web"):
+		return  # Browser koennen kein UDP
 	_search_udp = PacketPeerUDP.new()
 	_search_udp.set_broadcast_enabled(true)
 	if _search_udp.bind(0) != OK:
@@ -154,6 +158,13 @@ static func broadcast_targets() -> Array:
 
 
 ## Eigene IPv4-Adressen im LAN (ohne Loopback und ohne 169.254.x.x).
+## Adresse fuer eine URL: IPv6 in eckige Klammern.
+static func url_host(ip: String) -> String:
+	if ip.contains(":") and not ip.begins_with("["):
+		return "[%s]" % ip
+	return ip
+
+
 static func local_ipv4() -> Array:
 	var out := []
 	for ip in IP.get_local_addresses():

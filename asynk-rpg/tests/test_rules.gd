@@ -21,6 +21,7 @@ func _init() -> void:
 	test_water_rules()
 	test_map_gen()
 	test_villages()
+	test_web_server()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -415,3 +416,66 @@ func test_villages() -> void:
 			villages += 1
 			check(gen["types"][WorldObjects.id_cell(id)] == Terrain.GRASS, "Dorf steht auf Wiese")
 	check(villages >= 2, "Generierte Karte hat Doerfer (%d)" % villages)
+
+
+## Laedt eine Datei per HTTP(S) vom WebServer (blockierend). "" bei Fehler.
+func http_get(port: int, file: String, tls: TLSOptions = null) -> String:
+	var http := HTTPClient.new()
+	if http.connect_to_host("127.0.0.1", port, tls) != OK:
+		return ""
+	var deadline := Time.get_ticks_msec() + 8000
+	while http.get_status() in [HTTPClient.STATUS_CONNECTING, HTTPClient.STATUS_RESOLVING] \
+			and Time.get_ticks_msec() < deadline:
+		http.poll()
+		OS.delay_msec(5)
+	if http.get_status() != HTTPClient.STATUS_CONNECTED:
+		return ""
+	http.request(HTTPClient.METHOD_GET, "/" + file, [])
+	while http.get_status() == HTTPClient.STATUS_REQUESTING and Time.get_ticks_msec() < deadline:
+		http.poll()
+		OS.delay_msec(5)
+	if not http.has_response() or http.get_response_code() != 200:
+		return ""
+	var body := PackedByteArray()
+	while http.get_status() == HTTPClient.STATUS_BODY and Time.get_ticks_msec() < deadline:
+		http.poll()
+		var chunk := http.read_response_body_chunk()
+		if chunk.is_empty():
+			OS.delay_msec(2)
+		body.append_array(chunk)
+	http.close()
+	return body.get_string_from_utf8()
+
+
+func test_web_server() -> void:
+	var dir := ProjectSettings.globalize_path("user://test_web")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var big := "x".repeat(300000)  # mehrere Chunks
+	var f := FileAccess.open(dir.path_join("index.html"), FileAccess.WRITE)
+	f.store_string(big)
+	f.close()
+	var server := WebServer.new()
+	check(server.start(dir, 48080) == "", "WebServer startet")
+	# Eine haengende Verbindung (schickt nie eine Anfrage) darf andere nicht blockieren.
+	var idle := StreamPeerTCP.new()
+	idle.connect_to_host("127.0.0.1", server.port)
+	idle.poll()
+	OS.delay_msec(50)
+	check(http_get(server.port, "index.html") == big, "Grosse Datei trotz haengender Verbindung geladen")
+	check(http_get(server.port, "fehlt.js") == "", "Unbekannte Datei: kein Inhalt")
+	check(http_get(server.port, "..%2Fx") == "", "Kein Zugriff ausserhalb des Ordners")
+	var t := Time.get_ticks_msec()
+	server.stop()
+	check(Time.get_ticks_msec() - t < 2000, "stop() haengt nicht")
+	idle.disconnect_from_host()
+	# HTTPS mit selbst signiertem Zertifikat
+	var crypto := Crypto.new()
+	var key := crypto.generate_rsa(2048)
+	var cert := crypto.generate_self_signed_certificate(key, "CN=test", "20250101000000", "20350101000000")
+	check(server.start(dir, 48080, TLSOptions.server(key, cert)) == "", "HTTPS-WebServer startet")
+	check(http_get(server.port, "index.html", TLSOptions.client_unsafe(cert)) == big, "Datei per HTTPS geladen")
+	server.stop()
+	# Netz-JSON ist kompakt, Speicherdatei eingerueckt
+	var s := new_state()
+	check(not s.to_json(false).contains("\t") and s.to_json().contains("\t"),"to_json(false) ohne Einrueckung")
+	check(LanDiscovery.url_host("fe80::1") == "[fe80::1]" and LanDiscovery.url_host("192.168.1.2") == "192.168.1.2", "IPv6 in Klammern")

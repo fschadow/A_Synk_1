@@ -152,8 +152,9 @@ static func _read_inventory(raw: Dictionary) -> Dictionary:
 	return inv
 
 
-func to_json() -> String:
-	return JSON.stringify(to_dict(), "\t")
+## pretty = eingerueckt (Speicherdateien); fuers Netz kompakt.
+func to_json(pretty: bool = true) -> String:
+	return JSON.stringify(to_dict(), "\t" if pretty else "")
 
 
 static func from_json(text: String) -> GameState:
