@@ -939,11 +939,11 @@ func test_actions_and_collect_item() -> void:
 	var a := GameRules.actions_at(s, m, o, 0, Vector2i(1, 0))
 	check(_entry(a, "walk")["enabled"] and _entry(a, "walk")["text"] == "Hinlaufen", "Baumfeld: Hinlaufen")
 	check(_entry(a, "collect_aeste")["enabled"] and _entry(a, "collect_obst")["enabled"], "Sammeln ▸ Äste und ▸ Obst")
-	check(_entry(a, "fell")["enabled"] and _entry(a, "mine")["enabled"], "Fällen und Abbauen")
-	check(_entry(a, "fish").is_empty(), "Kein Fischen am Baum")
+	check(_entry(a, "fell")["enabled"] and _entry(a, "mine_stein")["enabled"], "Fällen und Abbauen ▸ Stein")
+	check(_entry(a, "fish_fisch").is_empty(), "Kein Fischen am Baum")
 	# Wasser/Pfuetze
 	var w := GameRules.actions_at(s, m, o, 0, Vector2i(0, 1))
-	check(_entry(w, "fish")["enabled"] and _entry(w, "collect_aeste").is_empty(), "Pfütze: nur Fischen")
+	check(_entry(w, "fish_fisch")["enabled"] and _entry(w, "collect_aeste").is_empty(), "Pfütze: nur Fischen")
 	# Leeres Feld: nur Hinlaufen
 	var e := GameRules.actions_at(s, m, o, 0, Vector2i(3, 3))
 	check(e.size() == 1 and e[0]["id"] == "walk", "Leeres Feld: nur Hinlaufen")
@@ -964,6 +964,25 @@ func test_actions_and_collect_item() -> void:
 	winter.round_number = 4  # Winter
 	var wa := GameRules.actions_at(winter, m, o, 0, Vector2i(1, 0))
 	check(_entry(wa, "collect_obst").is_empty() and not _entry(wa, "collect_aeste").is_empty(), "Winter: nur Äste")
+
+	# Mehrere Rohstoffe auf einem Feld: alle im Menue (Erz, Kraeuter, Fasern ...)
+	var lm := land_map()
+	var lo := WorldObjects.from_dict({"3,4,R": "stone", "3,4,L": "ore", "1,1,L": "tree_apple", "1,1,R": "herbs",
+		"0,4,L": "reeds", "4,4,L": "crystal", "4,4,R": "ore"})
+	var ls := GameState.new_game(["A", "B"], [Vector2i(3, 3), Vector2i(5, 5)], 0, "t")
+	var hill := GameRules.actions_at(ls, lm, lo, 0, Vector2i(3, 4))
+	check(not _entry(hill, "mine_stein").is_empty() and not _entry(hill, "mine_erz").is_empty(), "Hügel: Abbauen ▸ Stein und ▸ Erz")
+	check(_entry(hill, "mine_erz")["text"] == "Abbauen ▸ Erz", "Eintrag heißt Abbauen ▸ Erz")
+	var wood := GameRules.actions_at(ls, lm, lo, 0, Vector2i(1, 1))
+	check(not _entry(wood, "collect_kraeuter").is_empty() and not _entry(wood, "collect_aeste").is_empty(), "Wald: Äste und Kräuter sammeln")
+	check(not _entry(GameRules.actions_at(ls, lm, lo, 0, Vector2i(0, 4)), "collect_fasern").is_empty(), "Schilf: Sammeln ▸ Fasern")
+	var peak := GameRules.actions_at(ls, lm, lo, 0, Vector2i(4, 4))
+	check(not _entry(peak, "mine_selten").is_empty() and not _entry(peak, "mine_erz").is_empty(), "Gebirge: Seltenes und Erz")
+	var ore_plan := GameRules.make_action_at(ls, lm, lo, Vector2i(3, 4), ResourceConfig.ACT_MINE, ResourceConfig.ERZ)
+	check(not ore_plan.has("error") and ore_plan["moves"][-1]["target"] == "3,4,L", "Abbauen ▸ Erz trifft die Erzader")
+	for mv in ore_plan.get("moves", []):
+		GameRules.apply(ls, mv)
+	check(ls.players[0]["inv"]["erz"] == 1 and ls.players[0]["inv"]["stein"] == 0, "Erz bekommen, kein Stein")
 
 	# collect mit item: genau 1 Stueck, Bestand -1
 	var s2 := new_state()

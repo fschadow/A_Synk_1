@@ -119,11 +119,14 @@ static func work_cells(state: GameState, map: HexMap, id: String) -> Array[Vecto
 
 ## Findet auf einem Feld das Objekt, an dem diese Aktion gerade moeglich ist
 ## (passende Art und noch Vorrat). Liefert "" wenn keins.
-static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i, action: String) -> String:
+## item: nur Objekte, die diese Sorte hergeben (z. B. "erz" -> Erzader statt Stein).
+static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i, action: String, item := "") -> String:
 	if objects == null:
 		return ""
 	for id in objects.ids_at(cell):
 		var kind := objects.kind(id)
+		if item != "" and not ResourceConfig.yields(action, kind, state.season()).has(item):
+			continue
 		if Terrain.is_water(kind) and (not Terrain.can_fish(kind, state.season(), state.winter_level())
 				or Weather.blocks_fishing(state.weather(), kind)):
 			continue
@@ -136,7 +139,7 @@ static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i,
 ## hinlaufen, dann abbauen. Liefert {"moves": [...]} oder {"error": "..."}.
 static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String,
 		item: String = "") -> Dictionary:
-	var target := find_target(state, objects, cell, action)
+	var target := find_target(state, objects, cell, action, item)
 	if target == "":
 		return {"error": _nothing_here(action)}
 	var moves: Array[Dictionary] = []
@@ -736,6 +739,15 @@ static func resource_icon(kind: String) -> String:
 		return "stone"
 	if kind == ResourceConfig.KIND_PUDDLE or Terrain.is_water(kind):
 		return "fish"
+	match kind:
+		ResourceConfig.KIND_ORE:
+			return "ore"
+		ResourceConfig.KIND_CRYSTAL:
+			return "crystal"
+		ResourceConfig.KIND_HERBS:
+			return "herbs"
+		ResourceConfig.KIND_REEDS:
+			return "reeds"
 	return ""
 
 
@@ -789,8 +801,10 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 		out.append(e)
 	if objects == null:
 		return out
-	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus)
-	var seen_actions := {}
+	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus). Jedes
+	# Objekt einzeln mit seiner Sorte, damit z. B. Stein UND Erzader auf einem
+	# Feld oder Baum UND Kraeuter beide im Menue stehen.
+	var seen := {}
 	for id in objects.ids_at(cell):
 		var kind := objects.kind(id)
 		if Villages.is_village(kind):
@@ -799,17 +813,26 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			out.append(v)
 			continue
 		for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_FELL, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
-			if not ResourceConfig.action_fits(action, kind) or seen_actions.has(action):
+			if not ResourceConfig.action_fits(action, kind):
 				continue
-			seen_actions[action] = true
+			# Sorten dieses Objekts: Sammeln je nach Jahreszeit, Abbauen/Fischen
+			# was es hergibt (Stein, Erz, Seltenes, Fisch), Faellen ohne Sorte.
 			var items: Array = [""]
 			if action == ResourceConfig.ACT_COLLECT:
 				items = collect_items(state, kind)
 				if items.is_empty():
-					out.append({"id": "collect", "action": action, "item": "", "target": id,
-						"text": "Sammeln", "enabled": false, "reason": "Jetzt gibt es hier nichts zu sammeln"})
+					if not seen.has("collect_none"):
+						seen["collect_none"] = true
+						out.append({"id": "collect", "action": action, "item": "", "target": id,
+							"text": "Sammeln", "enabled": false, "reason": "Jetzt gibt es hier nichts zu sammeln"})
 					continue
+			elif action == ResourceConfig.ACT_MINE or action == ResourceConfig.ACT_FISH:
+				items = ResourceConfig.yields(action, kind, state.season()).keys()
 			for item in items:
+				var key: String = action + "_" + item
+				if seen.has(key):
+					continue  # gleiche Aktion+Sorte nur einmal (z. B. zwei Baeume)
+				seen[key] = true
 				var text: String = ACTION_TEXT[action]
 				if item != "":
 					text += " ▸ " + ResourceConfig.ITEM_NAMES.get(item, item)

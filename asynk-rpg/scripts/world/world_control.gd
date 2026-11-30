@@ -31,6 +31,7 @@ func _ready() -> void:
 	_start_zoom = Camera.zoom
 	Session.turn_started.connect(_on_turn_started)
 	Hud.focus_requested.connect(focus_on_player)
+	Session.move_applied.connect(_maybe_auto_end)
 	# Android-Zurueck-Taste fuehrt im Spiel ins Hauptmenue statt die App zu schliessen.
 	get_tree().set_quit_on_go_back(false)
 	_fell_dialog = ConfirmationDialog.new()
@@ -279,6 +280,24 @@ func _fell_warning(cell: Vector2i, harvest: Dictionary) -> String:
 	if harvest.get("regrow", false):
 		return "Im Wald wächst der Baum in %d Runden nach,\nsolange der Wald nicht ganz abgeholzt ist.\nFällen?" % ResourceConfig.FOREST_REGROW_ROUNDS
 	return "Achtung: Das ist der letzte Baum dieses Waldstücks!\nDanach wächst hier kein Wald mehr nach.\nTrotzdem fällen?"
+
+
+## Schalter "Zug automatisch beenden": sind alle Schritte des eigenen Spielers
+## verbraucht, endet der Zug von selbst, sobald die Figur angekommen ist.
+func _maybe_auto_end(move: Dictionary, state: GameState) -> void:
+	if not Hud.auto_end or move["type"] == GameRules.TYPE_END_TURN:
+		return
+	var player := state.current_player
+	if int(move.get("player", -1)) != player or not Net.controls(player) or state.current()["steps_left"] > 0:
+		return
+	var token := [state.round_number, player]
+	while _any_unit_moving():
+		await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout
+	# Inzwischen nichts anderes passiert? (Zug schon beendet, anderer Spieler ...)
+	var now := Session.state
+	if [now.round_number, now.current_player] == token and now.current()["steps_left"] <= 0 and Hud.auto_end:
+		Session.request_end_turn()
 
 
 func _any_unit_moving() -> bool:

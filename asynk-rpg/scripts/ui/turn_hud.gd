@@ -15,6 +15,8 @@ signal sheet_requested
 signal trade_requested
 ## Schalter "Erkundungsweite" (Ring um die Figur) umgelegt.
 signal ring_toggled(on: bool)
+## Zug automatisch beenden, wenn alle Schritte verbraucht sind (an/aus).
+var auto_end := false
 
 var _session: GameSession
 var _info: Label
@@ -141,6 +143,16 @@ func _build() -> void:
 	ring.toggled.connect(func(on): ring_toggled.emit(on))
 	ring.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(ring))
+	var auto := CheckButton.new()
+	auto.text = "Zug automatisch beenden"
+	auto.tooltip_text = "Beendet den Zug von selbst, sobald alle Schritte verbraucht sind."
+	auto_end = bool(Net.load_setting("auto_end_turn", false))
+	auto.button_pressed = auto_end
+	auto.toggled.connect(func(on):
+		auto_end = on
+		Net.save_setting("auto_end_turn", on))
+	auto.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(auto))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true

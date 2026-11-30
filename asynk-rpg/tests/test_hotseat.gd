@@ -232,6 +232,29 @@ func _ready() -> void:
 				pressed += 1
 		check(Glob.CurStatus == st and pressed == 1, "Umschalten auf %s: genau ein Knopf aktiv" % st)
 
+	# --- Schalter "Zug automatisch beenden": letzter Schritt verbraucht -> naechster Spieler ---
+	hud._overlay.visible = false
+	var before_player := s.current_player
+	var mover := s.current()
+	var step_to: Vector2i = mover["pos"]
+	for c in session.map.neighbors(mover["pos"]):
+		if GameRules.step_cost(s, session.map, c) == 1 and not s.occupied_cells(s.current_player).has(c):
+			step_to = c
+			break
+	mover["steps_left"] = 1
+	hud.auto_end = false
+	check(session.request_move_to(step_to), "Letzten Schritt gehen (Schalter aus)")
+	await get_tree().create_timer(1.2).timeout
+	check(s.current_player == before_player, "Schalter aus: Zug endet nicht von selbst")
+	hud.auto_end = true
+	mover["steps_left"] = 1
+	var back: Vector2i = session.map.neighbors(mover["pos"]).filter(func(c): return GameRules.step_cost(s, session.map, c) == 1 		and not s.occupied_cells(s.current_player).has(c))[0]
+	check(session.request_move_to(back), "Letzten Schritt gehen (Schalter an)")
+	await get_tree().create_timer(1.5).timeout
+	check(s.current_player != before_player, "Schalter an: Zug endet automatisch")
+	hud.auto_end = false
+	hud._overlay.visible = false
+
 	# --- Spielende: Aufbau-Modus, Ruf erreicht -> Endbildschirm, keine Zuege mehr ---
 	s.settings["mode"] = GameModes.AUFBAU
 	s.settings["win"] = {"type": "ruf", "target": 1, "rounds": 0}
