@@ -58,6 +58,9 @@ const TYPE_SET_GOAL := "set_goal"
 ## Besonderen Ort untersuchen (siehe Sites)
 const TYPE_INVESTIGATE := "investigate"
 const ACT_INVESTIGATE := "investigate"
+## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
+const TYPE_TRAIN := "train"
+const TYPE_CHOOSE_PATH := "choose_path"
 ## Auftrag abgeben kostet einen Schritt
 const QUEST_STEP_COST := 1
 const MAX_PLAYERS := 20
@@ -89,8 +92,9 @@ static func step_cost(state: GameState, map: HexMap, cell: Vector2i) -> int:
 static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var season := state.season()
 	var winter := state.winter_level()
-	var river := int(Attributes.companion_ability(state.current().get("companion", {})).get("river_cost", 0))
-	var weather := state.weather()
+	var river := int(Specs.ability(state.current())["river_cost"])
+	var wander := Specs.level(state, state.current_player, Specs.WANDERER)
+	var weather := state.weather() if wander < 3 else Weather.SUN
 	return func(cell: Vector2i) -> int:
 		if not map.is_walkable(cell):
 			return 0
@@ -102,6 +106,8 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 			cost = maxi(1, cost + Weather.move_extra(weather, kind))
 		if river > 0 and kind == Terrain.RIVER:
 			cost = mini(cost, river)  # Biber-Begleiter: Fluss kostet weniger
+		if wander >= 1 and kind in Terrain.FOREST_KINDS:
+			cost = maxi(1, cost - 1)  # Wanderer: Wald kostet weniger
 		return cost
 
 
@@ -207,11 +213,34 @@ static func make_investigate_at(state: GameState, map: HexMap, objects: WorldObj
 			return {"error": "Feld nicht erreichbar"}
 		walk = w["cost"]
 		moves.append(w)
-	if walk + Sites.STEP_COST > me["steps_left"]:
-		return {"error": "Nicht genug Schritte zum Hinlaufen und Untersuchen (%d)" % (walk + Sites.STEP_COST)}
+	var site_cost := Sites.step_cost(state, state.current_player)
+	if walk + site_cost > me["steps_left"]:
+		return {"error": "Nicht genug Schritte zum Hinlaufen und Untersuchen (%d)" % (walk + site_cost)}
 	moves.append({"type": TYPE_INVESTIGATE, "player": state.current_player, "round": state.round_number,
 		"target": id, "kind": objects.kind(id)})
 	return {"moves": moves}
+
+
+## Attributpunkt aus Erfahrung (Spieler waehlt eins der beiden Attribute).
+static func make_train(state: GameState, pair: String, attr: String) -> Dictionary:
+	return {"type": TYPE_TRAIN, "player": state.current_player, "round": state.round_number, "pair": pair, "attr": attr}
+
+
+static func make_choose_path(state: GameState, path_id: String) -> Dictionary:
+	return {"type": TYPE_CHOOSE_PATH, "player": state.current_player, "round": state.round_number, "spec": path_id}
+
+
+static func _validate_train(state: GameState, move: Dictionary) -> String:
+	var me := state.players[int(move["player"])]
+	var pair := str(move.get("pair", ""))
+	var attr := str(move.get("attr", ""))
+	if Specs.xp_cost(pair) <= 0 or not pair.split("+").has(attr):
+		return "Ungültiges Attribut"
+	if Specs.xp(me, pair) < Specs.xp_cost(pair):
+		return "Noch nicht genug Erfahrung (%d/%d)" % [Specs.xp(me, pair), Specs.xp_cost(pair)]
+	if int(me["char"]["attrs"].get(attr, 0)) >= int(Attributes.data().get("max", 10)):
+		return "Schon am Höchstwert"
+	return ""
 
 
 static func _validate_investigate(state: GameState, move: Dictionary, objects: WorldObjects) -> String:
@@ -229,8 +258,8 @@ static func _validate_investigate(state: GameState, move: Dictionary, objects: W
 	var me := state.players[i]
 	if me["pos"] != WorldObjects.id_cell(id):
 		return "Geh zuerst hin"
-	if me["steps_left"] < Sites.STEP_COST:
-		return "Untersuchen braucht %d Schritte" % Sites.STEP_COST
+	if me["steps_left"] < Sites.step_cost(state, i):
+		return "Untersuchen braucht %d Schritte" % Sites.step_cost(state, i)
 	return ""
 
 
@@ -238,8 +267,9 @@ static func _validate_investigate(state: GameState, move: Dictionary, objects: W
 static func _apply_investigate(state: GameState, m: Dictionary) -> void:
 	var i: int = m["player"]
 	var me := state.players[i]
-	me["steps_left"] -= Sites.STEP_COST
+	me["steps_left"] -= Sites.step_cost(state, i)
 	state.sites[m["target"]] = me["id"]
+	Specs.add_xp(me, "per+int", 10)
 	var f := Sites.find(state, m["target"], m["kind"])
 	for item in f["items"]:
 		me["inv"][item] = mini(me["inv"][item] + int(f["items"][item]), state.carry_limit(i))
@@ -311,6 +341,10 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return _validate_harvest(state, map, move, objects)
 		TYPE_INVESTIGATE:
 			return _validate_investigate(state, move, objects)
+		TYPE_TRAIN:
+			return _validate_train(state, move)
+		TYPE_CHOOSE_PATH:
+			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
 		TYPE_QUEST:
 			return _validate_quest(state, map, move, objects)
 		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
@@ -448,10 +482,14 @@ static func _validate_tribe(state: GameState, map: HexMap, move: Dictionary, obj
 			if Diplomacy.pending_stock(state, i, target, kind).is_empty():
 				return "Noch nichts abzuholen"
 		TYPE_RECRUIT:
-			if rel < Diplomacy.TRUSTED:
-				return "Ein Begleiter schließt sich erst ab „vertraut“ an"
-			if not me.get("companion", {}).is_empty():
-				return "Du hast schon einen Begleiter"
+			var warden := Specs.level(state, i, Specs.WARDEN)
+			if rel < (Diplomacy.FRIENDLY if warden >= 2 else Diplomacy.TRUSTED):
+				return "Ein Begleiter schließt sich erst ab „%s“ an" % ("befreundet" if warden >= 2 else "vertraut")
+			if not me.get("companion", {}).is_empty() and (warden < 3 or not me.get("companion2", {}).is_empty()):
+				return "Du hast schon %s" % ("zwei Begleiter" if warden >= 3 else "einen Begleiter")
+			for comp in Specs.companions(me):
+				if comp.get("village", "") == target:
+					return "Von diesem Stamm begleitet dich schon jemand"
 	return ""
 
 
@@ -543,9 +581,17 @@ static func apply(state: GameState, move: Dictionary) -> void:
 		TYPE_MOVE:
 			var me := state.players[m["player"]]
 			me["pos"] = _cell(m["path"][-1])
-			me["steps_left"] -= int(m["cost"]) if m.has("cost") else m["path"].size()
+			var walked: int = int(m["cost"]) if m.has("cost") else m["path"].size()
+			me["steps_left"] -= walked
+			var known_before: int = state.explored.get(me["id"], {}).size()
 			for raw in m["path"]:
 				state.reveal(m["player"], _cell(raw))
+			# Erfahrung: Laufen, volle Last tragen, Neues entdecken
+			Specs.add_xp(me, "end+dex", walked)
+			var limit := state.carry_limit(m["player"])
+			if me["inv"].values().any(func(n): return int(n) >= limit):
+				Specs.add_xp(me, "str+end", walked)
+			Specs.add_xp(me, "per+int", state.explored.get(me["id"], {}).size() - known_before)
 			if me.get("goal") != null and me["goal"] == me["pos"]:
 				me["goal"] = null  # Ziel erreicht
 		TYPE_SET_GOAL:
@@ -554,10 +600,27 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			_apply_harvest(state, m)
 		TYPE_INVESTIGATE:
 			_apply_investigate(state, m)
+		TYPE_TRAIN:
+			var me := state.players[m["player"]]
+			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
+			me["char"]["attrs"][m["attr"]] = int(me["char"]["attrs"][m["attr"]]) + 1
+		TYPE_CHOOSE_PATH:
+			var me := state.players[m["player"]]
+			if not me.has("paths"):
+				me["paths"] = []
+			me["paths"].append(m["spec"])
 		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
 			_apply_tribe(state, m)
 		TYPE_DISMISS:
-			state.players[m["player"]]["companion"] = {}
+			var me := state.players[m["player"]]
+			var target: String = m.get("target", "")
+			if target != "" and me.get("companion", {}).get("village", "") == target:
+				me["companion"] = me.get("companion2", {})
+				me["companion2"] = {}
+			elif not me.get("companion2", {}).is_empty():
+				me["companion2"] = {}
+			else:
+				me["companion"] = {}
 		TYPE_STORE:
 			var me := state.players[m["player"]]
 			me["inv"][m["item"]] -= m["amount"]
@@ -571,6 +634,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
 			me["steps_left"] -= QUEST_STEP_COST
+			Specs.add_xp(me, "cha+wil", 3)
 			var q := Villages.quest_by_id(m["quest"])
 			for item in q.get("want", {}):
 				me["inv"][item] -= q["want"][item]
@@ -604,13 +668,14 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var kind: String = m["kind"]
 	var target: String = m["target"]
 	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
+	Specs.add_xp(me, "str+dex", 2 if m["action"] == ResourceConfig.ACT_FELL else 1)
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
 	# Sammeln mit Sorte: genau 1 Stueck davon (alte Zuege ohne "item": alles)
 	var chosen: String = m["item"] if m.has("item") and m["action"] == ResourceConfig.ACT_COLLECT else ""
 	if chosen != "":
 		y = {chosen: 1}
 	# Begleiter-Faehigkeit: z. B. Hase +1 Kraeuter beim Sammeln, Dachs +1 Stein beim Abbauen
-	var extra: Dictionary = Attributes.companion_ability(me.get("companion", {})).get("yield", {}).get(m["action"], {})
+	var extra: Dictionary = Specs.ability(me)["yield"].get(m["action"], {})
 	for item in extra:
 		if chosen == "" or item == chosen:
 			y[item] = int(y.get(item, 0)) + int(extra[item])
@@ -653,6 +718,7 @@ static func _apply_tribe(state: GameState, m: Dictionary) -> void:
 				entry["items"][item] = int(entry["items"].get(item, 0)) + m["amount"]
 				state.needs_done[pid][target] = entry
 			Diplomacy.add_relation(state, i, target, kind, m["points"])
+			Specs.add_xp(me, "cha+wil", 1)
 		TYPE_TRADE:
 			var t: Dictionary = Diplomacy.trades(kind)[m["index"]]
 			for item in t["give"]:
@@ -660,13 +726,19 @@ static func _apply_tribe(state: GameState, m: Dictionary) -> void:
 			for item in t["get"]:
 				me["inv"][item] = mini(me["inv"][item] + int(t["get"][item]), state.carry_limit(i))
 			Diplomacy.add_relation(state, i, target, kind, Diplomacy.TRADE_POINTS)
+			Specs.add_xp(me, "cha+wil", 1)
 		TYPE_PICKUP:
 			var stock := Diplomacy.pending_stock(state, i, target, kind)
 			for item in stock:
 				me["inv"][item] = mini(me["inv"][item] + stock[item], state.carry_limit(i))
 			state.alliances[me["id"]][target] = state.round_number
 		TYPE_RECRUIT:
-			me["companion"] = {"species": Villages.species_of(kind), "village": target}
+			var comp := {"species": Villages.species_of(kind), "village": target}
+			if me.get("companion", {}).is_empty():
+				me["companion"] = comp
+			else:
+				me["companion2"] = comp  # Wildnishueter Stufe 3
+			Specs.add_xp(me, "cha+wil", 2)
 			state.reveal(i, me["pos"])  # Sicht kann wachsen (Rabe, Fuchs, Eule)
 
 
@@ -1086,7 +1158,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

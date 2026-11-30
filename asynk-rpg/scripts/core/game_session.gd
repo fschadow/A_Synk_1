@@ -291,10 +291,14 @@ func request_offer_answer(offer_id: String, accept: bool) -> bool:
 		"player": state.current_player, "round": state.round_number, "offer": offer_id}])
 
 
-func request_dismiss() -> bool:
+## Begleiter entlassen (village_id: den von diesem Stamm, "" = den zuletzt dazugekommenen).
+func request_dismiss(village_id := "") -> bool:
 	if not _may_act():
 		return false
-	return _request([{"type": GameRules.TYPE_DISMISS, "player": state.current_player, "round": state.round_number}])
+	var m := {"type": GameRules.TYPE_DISMISS, "player": state.current_player, "round": state.round_number}
+	if village_id != "":
+		m["target"] = village_id
+	return _request([m])
 
 
 ## Auftrag im Tier-Dorf abgeben.

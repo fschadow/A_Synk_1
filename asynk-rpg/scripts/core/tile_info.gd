@@ -80,7 +80,7 @@ static func describe(state: GameState, map: HexMap, objects: WorldObjects, cell:
 						finder = p["name"]
 				line += " · schon untersucht von %s" % finder
 			else:
-				line += " · noch nicht untersucht (%d Schritte)" % Sites.STEP_COST
+				line += " · noch nicht untersucht (%d Schritte)" % Sites.step_cost(state, who)
 			lines.append(line)
 			continue
 		if Villages.is_village(k):

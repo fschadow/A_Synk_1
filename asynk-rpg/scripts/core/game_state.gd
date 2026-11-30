@@ -82,6 +82,9 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"quests": [],
 		"char": Attributes.normalize_char(character),
 		"companion": {},
+		"companion2": {},
+		"xp": {},
+		"paths": [],
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
 		"goal": null,
@@ -125,17 +128,31 @@ func is_explored(i: int, cell: Vector2i) -> bool:
 
 ## Schritte pro Zug (END + DEX).
 func move_points(i: int) -> int:
-	return Attributes.move_points(players[i]["char"])
+	var bonus := 1 if Specs.level(self, i, Specs.WANDERER) >= 2 else 0
+	return Attributes.move_points(players[i]["char"]) + bonus
 
 
 ## Tragegrenze je Rohstoff (STR + END, Baer-Begleiter +5).
 func carry_limit(i: int) -> int:
-	return Attributes.carry_limit(players[i]["char"], players[i].get("companion", {}))
+	var p := players[i]
+	return Attributes.effect(p["char"], "carry") + int(Specs.ability(p)["carry"]) + _warden_bonus(i)
 
 
 ## Sichtweite in Feldern (PER + INT, Raben-/Fuchs-/Eulen-Begleiter mehr).
 func sight_range(i: int) -> int:
-	return maxi(1, Attributes.sight_range(players[i]["char"], players[i].get("companion", {})) + Weather.sight_mod(weather()))
+	var p := players[i]
+	var base := maxi(1, 2 * (Attributes.effect(p["char"], "sight") + int(Specs.ability(p)["sight"]) + _warden_bonus(i)))
+	# Wissender Stufe 2: auf Huegeln und Bergen +1
+	if map != null and Specs.level(self, i, Specs.SAGE) >= 2 and Sight.height(map, p["pos"]) >= 2:
+		base += 1
+	return maxi(1, base + Weather.sight_mod(weather()))
+
+
+## Wildnishueter Stufe 1: Begleiter geben +1 Sicht und +1 Tragen.
+func _warden_bonus(i: int) -> int:
+	if Specs.companions(players[i]).is_empty():
+		return 0
+	return 1 if Specs.level(self, i, Specs.WARDEN) >= 1 else 0
 
 
 func current() -> Dictionary:
@@ -240,6 +257,9 @@ func to_dict() -> Dictionary:
 			"quests": p.get("quests", []).duplicate(),
 			"char": p["char"].duplicate(true),
 			"companion": p.get("companion", {}).duplicate(),
+			"companion2": p.get("companion2", {}).duplicate(),
+			"xp": p.get("xp", {}).duplicate(),
+			"paths": p.get("paths", []).duplicate(),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
@@ -283,6 +303,9 @@ static func from_dict(d: Dictionary) -> GameState:
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"char": Attributes.normalize_char(p.get("char", {})),
 			"companion": p.get("companion", {}) if p.get("companion", {}) is Dictionary else {},
+			"companion2": p.get("companion2", {}) if p.get("companion2", {}) is Dictionary else {},
+			"xp": _int_dict(p.get("xp", {})),
+			"paths": Array(p.get("paths", [])).map(func(x): return str(x)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
@@ -381,3 +404,11 @@ static func from_json(text: String) -> GameState:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return null
 	return from_dict(parsed)
+
+
+## {a: Zahl} mit ganzen Zahlen.
+static func _int_dict(raw) -> Dictionary:
+	var out := {}
+	for a in _dict(raw):
+		out[str(a)] = int(raw[a])
+	return out

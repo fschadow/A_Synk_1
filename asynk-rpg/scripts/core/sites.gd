@@ -56,11 +56,16 @@ static func is_hidden(id: String, kind: String) -> bool:
 	return absi(id.hash()) % 2 == 0
 
 
+## Schritte fuer das Untersuchen (Wissender Stufe 3: 1).
+static func step_cost(state: GameState, player: int) -> int:
+	return 1 if Specs.level(state, player, Specs.SAGE) >= 3 else STEP_COST
+
+
 ## Kann der Spieler den Ort sehen (erkundet und, falls verborgen, mit genug Gespür)?
 static func is_known(state: GameState, player: int, id: String, kind: String) -> bool:
 	if not state.is_explored(player, WorldObjects.id_cell(id)):
 		return false
-	if not is_hidden(id, kind):
+	if not is_hidden(id, kind) or Specs.level(state, player, Specs.SAGE) >= 3:
 		return true
 	var c: Dictionary = state.players[player]["char"]
 	return Attributes.value(c, "per") + Attributes.value(c, "int") >= HIDDEN_SENSE

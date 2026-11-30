@@ -350,7 +350,7 @@ func _refresh_season(state: GameState) -> void:
 	# Wetter (und Vorhersage mit Eulen-Begleiter)
 	var w := state.weather()
 	var text := "Wetter: %s" % Weather.NAMES.get(w, "?")
-	if Attributes.companion_ability(state.current().get("companion", {})).get("forecast", false):
+	if Specs.ability(state.current())["forecast"] or Specs.level(state, state.current_player, Specs.SAGE) >= 1:
 		text += " · bald: %s" % Weather.NAMES.get(state.forecast(), "?")
 	_weather_label.text = text
 	_weather_label.visible = true
@@ -412,6 +412,14 @@ func _on_turn_started(player_index: int, state: GameState) -> void:
 	if offers > 0 and Net.controls(player_index):
 		_show_hint("%s hat %d Handelsangebot%s – siehe „Handel“." % [state.players[player_index]["name"], offers,
 			"" if offers == 1 else "e"], 5.0)
+	elif Net.controls(player_index):
+		# Fortschritt: Attributpunkt oder neuer Pfad bereit
+		var me := state.players[player_index]
+		var paths := Specs.available(state, player_index)
+		if not paths.is_empty():
+			_show_hint("Neue Spezialisierung wählbar: %s – siehe „Charakter“." % Specs.path(paths[0])["name"], 5.0)
+		elif not Specs.ready_pairs(me).is_empty():
+			_show_hint("Erfahrung voll: ein Attributpunkt wartet – siehe „Charakter“.", 5.0)
 	var show := false
 	if Net.is_active():
 		# Nur wenn auf DIESEM Geraet mehrere Spieler sitzen und jetzt ein anderer dran ist.

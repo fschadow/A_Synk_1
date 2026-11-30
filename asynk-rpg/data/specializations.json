@@ -1,0 +1,41 @@
+{
+	"_info": "Fortschritt: Erfahrung je Attribut-Paar (xp_cost = Erfahrung fuer +1 auf eines der beiden Attribute) und Spezialisierungs-Pfade. Ein Pfad wird frei mit Paar-Wert >= unlock und der Tat (deed >= count). Stufe 2/3 ab Paar-Wert unlock + 2 / unlock + 4. Hoechstens max_active Pfade gleichzeitig.",
+	"max_active": 2,
+	"xp_cost": {
+		"end+dex": 40,
+		"str+end": 30,
+		"per+int": 400,
+		"str+dex": 8,
+		"cha+wil": 12
+	},
+	"xp_names": {
+		"end+dex": "Laufen",
+		"str+end": "volle Lasten tragen",
+		"per+int": "neue Felder erkunden, Orte untersuchen",
+		"str+dex": "Abbauen und Fällen",
+		"cha+wil": "Geschenke, Handel und Aufträge"
+	},
+	"order": ["wanderer", "warden", "diplomat", "sage"],
+	"paths": {
+		"wanderer": {
+			"name": "Wanderer", "pair": "end+dex", "unlock": 9,
+			"deed": "explored", "count": 300, "deed_text": "300 Felder erkundet",
+			"levels": ["Wald kostet 1 Schritt weniger", "+1 Schritt pro Zug", "Wetter macht Wege nicht teurer"]
+		},
+		"warden": {
+			"name": "Wildnishüter", "pair": "per+wil", "unlock": 9,
+			"deed": "friends", "count": 3, "deed_text": "3 Stämme befreundet",
+			"levels": ["Begleiter: +1 Sicht und +1 Tragen", "Begleiter schließen sich schon ab „befreundet“ an", "Zweiter Begleiter möglich"]
+		},
+		"diplomat": {
+			"name": "Diplomat", "pair": "cha+wil", "unlock": 9,
+			"deed": "alliances", "count": 1, "deed_text": "1 Bündnis",
+			"levels": ["Geschenke +25 % Beziehung", "Aufträge +25 % Beziehung", "Bedürfnisse der nächsten Jahreszeit sichtbar"]
+		},
+		"sage": {
+			"name": "Wissender", "pair": "int+wil", "unlock": 9,
+			"deed": "sites", "count": 2, "deed_text": "2 besondere Orte untersucht",
+			"levels": ["Wettervorhersage", "+1 Sicht auf Hügeln und Bergen", "Untersuchen kostet 1 Schritt, verborgene Orte immer sichtbar"]
+		}
+	}
+}

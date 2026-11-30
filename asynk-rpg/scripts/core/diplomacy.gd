@@ -66,6 +66,18 @@ static func add_relation(state: GameState, player: int, village_id: String, kind
 	set_relation(state, player, village_id, relation(state, player, village_id, kind) + points)
 
 
+## Was der Stamm in der naechsten Jahreszeit brauchen wird (Diplomat Stufe 3).
+static func next_need(state: GameState, kind: String) -> Dictionary:
+	var season := state.season()
+	if season < 0:
+		return {}
+	var raw: Dictionary = species_data(kind).get("needs", {}).get(str((season + 1) % 4), {})
+	var out := {}
+	for item in raw:
+		out[item] = int(raw[item])
+	return out
+
+
 ## Was der Stamm in der aktuellen Jahreszeit braucht ({} = nichts).
 static func need(state: GameState, kind: String) -> Dictionary:
 	var season := state.season()
@@ -109,11 +121,14 @@ static func gift_points(state: GameState, player: int, village_id: String, kind:
 		still_needed = maxi(0, int(want[item]) - int(need_delivered(state, player, village_id).get(item, 0)))
 	var needed := mini(amount, still_needed)
 	var points := per * (amount + needed)  # was gebraucht wird, zaehlt doppelt
+	if Specs.level(state, player, Specs.DIPLOMAT) >= 1:
+		points *= 1.25  # Diplomat: Geschenke wirken staerker
 	return maxi(1, roundi(points * Attributes.diplomacy_factor(state.players[player]["char"])))
 
 
 static func quest_points(state: GameState, player: int) -> int:
-	return roundi(QUEST_POINTS * Attributes.diplomacy_factor(state.players[player]["char"]))
+	var bonus := 1.25 if Specs.level(state, player, Specs.DIPLOMAT) >= 2 else 1.0
+	return roundi(QUEST_POINTS * bonus * Attributes.diplomacy_factor(state.players[player]["char"]))
 
 
 static func trades(kind: String) -> Array:

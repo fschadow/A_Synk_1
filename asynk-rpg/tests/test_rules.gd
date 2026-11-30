@@ -36,6 +36,7 @@ func _init() -> void:
 	test_fog_routes()
 	test_sites()
 	test_phase21_fixes()
+	test_progress()
 	test_resource_pips()
 	test_actions_and_collect_item()
 	test_modes()
@@ -1041,6 +1042,83 @@ func test_sites() -> void:
 	for mv in GameRules.make_investigate_at(u, lm, lo, Vector2i(3, 1)).get("moves", []):
 		GameRules.apply(u, mv)
 	check(u.sites.has("3,1,S") and u.is_explored(0, Vector2i(11, 2)), "Steinkreis: Aussicht deckt auf")
+
+
+func _set_attrs(s: GameState, i: int, attrs: Dictionary) -> void:
+	for a in attrs:
+		s.players[i]["char"]["attrs"][a] = attrs[a]
+
+
+func test_progress() -> void:
+	# Erfahrung: Laufen und Abbauen
+	var m := small_map()
+	var o := small_objects()
+	var s := new_state()
+	GameRules.apply(s, GameRules.make_move_to(s, m, Vector2i(2, 0)))
+	check(Specs.xp(s.players[0], "end+dex") == 2, "Laufen: 2 Erfahrung auf END+DEX")
+	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Abbauen geht")
+	check(Specs.xp(s.players[0], "str+dex") == 1, "Abbauen: Erfahrung auf STR+DEX")
+	# Attributpunkt
+	var cost := Specs.xp_cost("end+dex")
+	var train := GameRules.make_train(s, "end+dex", "end")
+	check(GameRules.validate(s, m, train) != "", "Zu wenig Erfahrung: kein Punkt")
+	check(GameRules.validate(s, m, GameRules.make_train(s, "end+dex", "str")) != "", "Nur Attribute des Paars")
+	s.players[0]["xp"]["end+dex"] = cost + 3
+	check(Specs.ready_pairs(s.players[0]).has("end+dex"), "Punkt bereit")
+	var end_before: int = s.players[0]["char"]["attrs"]["end"]
+	check(GameRules.validate(s, m, train) == "", "Mit voller Erfahrung: Punkt verteilen")
+	GameRules.apply(s, train)
+	check(s.players[0]["char"]["attrs"]["end"] == end_before + 1 and Specs.xp(s.players[0], "end+dex") == 3, "+1 END, Rest-Erfahrung bleibt")
+
+	# Pfad waehlen: Wanderer braucht END+DEX >= 9 und 300 erkundete Felder
+	var t := new_state()
+	_set_attrs(t, 0, {"end": 5, "dex": 4})
+	check(Specs.unlock_reason(t, 0, Specs.WANDERER) != "", "Wanderer: noch zu wenig erkundet")
+	for x in 30:
+		for y in 10:
+			t.explored[t.players[0]["id"]]["%d,%d" % [x + 100, y]] = 1
+	check(Specs.unlock_reason(t, 0, Specs.WANDERER) == "", "Wanderer: wählbar")
+	var steps_before := t.move_points(0)
+	var choose := GameRules.make_choose_path(t, Specs.WANDERER)
+	check(GameRules.validate(t, m, choose) == "", "Pfad wählen gültig")
+	GameRules.apply(t, choose)
+	check(Specs.level(t, 0, Specs.WANDERER) == 1, "Wanderer Stufe 1")
+	check(GameRules.validate(t, m, choose) != "", "Pfad nicht doppelt")
+	var lm := land_map()
+	check(GameRules.cost_func(t, lm).call(Vector2i(1, 1)) == 1, "Wanderer 1: Wald kostet 1 statt 2")
+	_set_attrs(t, 0, {"end": 6, "dex": 5})
+	check(Specs.level(t, 0, Specs.WANDERER) == 2 and t.move_points(0) > steps_before, "Wanderer 2: +1 Schritt")
+	t.players[0]["paths"].append(Specs.DIPLOMAT)
+	check(Specs.unlock_reason(t, 0, Specs.SAGE).begins_with("Höchstens"), "Höchstens 2 Pfade")
+	var back := GameState.from_json(t.to_json())
+	check(back.players[0]["paths"] == t.players[0]["paths"] and back.players[0]["xp"] == t.players[0]["xp"], "Pfade und Erfahrung ueberleben JSON")
+
+	# Diplomat: Geschenke staerker
+	var d := new_state()
+	var plain := Diplomacy.gift_points(d, 0, "3,3,V", "village_fuchs", ResourceConfig.HOLZ, 4)
+	d.players[0]["paths"] = [Specs.DIPLOMAT]
+	_set_attrs(d, 0, {"cha": 5, "wil": 4})
+	check(Diplomacy.gift_points(d, 0, "3,3,V", "village_fuchs", ResourceConfig.HOLZ, 4) > plain, "Diplomat: Geschenke +25 %")
+
+	# Wildnishueter Stufe 3: zweiter Begleiter, Faehigkeiten zusammen
+	var w := new_state()
+	w.players[0]["paths"] = [Specs.WARDEN]
+	_set_attrs(w, 0, {"per": 6, "wil": 7})
+	check(Specs.level(w, 0, Specs.WARDEN) == 3, "Wildnishüter Stufe 3")
+	var carry0 := w.carry_limit(0)
+	w.villages = {"3,3,V": "village_fuchs", "4,4,V": "village_dachs"}
+	GameRules.apply(w, {"type": GameRules.TYPE_RECRUIT, "player": 0, "round": 1, "target": "3,3,V"})
+	GameRules.apply(w, {"type": GameRules.TYPE_RECRUIT, "player": 0, "round": 1, "target": "4,4,V"})
+	check(Specs.companions(w.players[0]).size() == 2, "Zwei Begleiter")
+	check(w.carry_limit(0) > carry0, "Begleiter + Wildnishüter: mehr Tragen")
+	GameRules.apply(w, {"type": GameRules.TYPE_DISMISS, "player": 0, "round": 1, "target": "3,3,V"})
+	check(w.players[0]["companion"].get("village") == "4,4,V" and w.players[0]["companion2"].is_empty(), "Gezielt entlassen")
+
+	# Wissender Stufe 3: Untersuchen kostet 1 Schritt
+	var g := new_state()
+	g.players[0]["paths"] = [Specs.SAGE]
+	_set_attrs(g, 0, {"int": 7, "wil": 7})
+	check(Sites.step_cost(g, 0) == 1, "Wissender 3: Untersuchen kostet 1 Schritt")
 
 
 func test_phase21_fixes() -> void:

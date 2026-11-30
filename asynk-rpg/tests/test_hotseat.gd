@@ -217,6 +217,14 @@ func _ready() -> void:
 	var bar = world.get_node("CanvasLayer/ResourceBar")
 	check(bar._values[ResourceConfig.HOLZ].text == str(ResourceConfig.FELL_WOOD), "Rohstoffleiste zeigt das Holz")
 
+	# --- Charakterblatt: Erfahrung, Attributpunkt-Knoepfe ---
+	var cur_me := s.current()
+	cur_me["xp"]["end+dex"] = Specs.xp_cost("end+dex")
+	world._sheet.open()
+	check(world._sheet._text.text.contains("Erfahrung") and world._sheet._text.text.contains("Spezialisierungen"), "Charakterblatt zeigt Erfahrung und Pfade")
+	check(world._sheet._actions.get_children().filter(func(b): return b.text.contains("END+DEX")).size() == 2, "Charakterblatt: 2 Knöpfe für den Attributpunkt")
+	world._sheet.visible = false
+
 	# --- "Zur Figur": Kamera verschoben und rausgezoomt, Button holt sie zurueck ---
 	var cam: Camera2D = world.get_node("Camera2D")
 	var start_zoom: Vector2 = world._start_zoom

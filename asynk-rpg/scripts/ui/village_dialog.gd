@@ -174,6 +174,11 @@ func _refresh() -> void:
 		var season_name: String = Terrain.SEASON_NAMES[state.season()]
 		_need.text = "Im %s brauchen sie: %s%s" % [season_name, ", ".join(parts),
 			"  ✓" if Diplomacy.need_fulfilled(state, i, _village_id, kind) else "  (Geschenke davon zählen doppelt)"]
+	# Diplomat Stufe 3: schon die naechste Jahreszeit kennen
+	var next := Diplomacy.next_need(state, kind)
+	if Specs.level(state, i, Specs.DIPLOMAT) >= 3 and not next.is_empty():
+		_need.text += "\nIm %s werden sie brauchen: %s" % [Terrain.SEASON_NAMES[(state.season() + 1) % 4],
+			Villages.items_text(next)]
 	# Auftrag
 	var q := Villages.current_quest(state, kind, i)
 	if q.is_empty():
@@ -229,22 +234,29 @@ func _refresh() -> void:
 		_pickup.visible = false
 	# Begleiter
 	var comp := Diplomacy.companion_info(kind)
-	var have: Dictionary = me.get("companion", {})
-	if not have.is_empty() and have.get("village", "") == _village_id:
+	if _has_companion_from_here(me):
 		_companion.text = "Dein Begleiter %s kommt von hier." % comp.get("name", "")
 		_recruit.text = "Begleiter entlassen"
 		_recruit.disabled = not Net.controls(i)
 	else:
-		_companion.text = "Begleiter: %s – %s (ab „vertraut“, einer pro Spieler)" % [comp.get("name", "?"), comp.get("text", "")]
+		var warden := Specs.level(state, i, Specs.WARDEN)
+		_companion.text = "Begleiter: %s – %s (ab „%s“, %s pro Spieler)" % [comp.get("name", "?"), comp.get("text", ""),
+			"befreundet" if warden >= 2 else "vertraut", "zwei" if warden >= 3 else "einer"]
 		_recruit.text = "Begleiter rekrutieren"
 		var err := _check(GameRules.TYPE_RECRUIT)
 		_recruit.disabled = err != ""
 		_recruit.tooltip_text = err
 
 
+func _has_companion_from_here(me: Dictionary) -> bool:
+	for c in Specs.companions(me):
+		if c.get("village", "") == _village_id:
+			return true
+	return false
+
+
 func _on_recruit() -> void:
-	var have: Dictionary = _session.state.current().get("companion", {})
-	if not have.is_empty() and have.get("village", "") == _village_id:
-		_session.request_dismiss()
+	if _has_companion_from_here(_session.state.current()):
+		_session.request_dismiss(_village_id)
 	else:
 		_session.request_tribe(GameRules.TYPE_RECRUIT, _village_id)
