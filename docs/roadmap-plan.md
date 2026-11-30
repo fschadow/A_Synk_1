@@ -221,7 +221,7 @@ godot --headless --path asynk-rpg res://tests/test_hotseat.tscn
 godot --headless --path asynk-rpg res://tests/test_menu.tscn
 bash asynk-rpg/tests/run_lan_test.sh && bash asynk-rpg/tests/run_lan_resume_test.sh
 ```
-(Godot-Konsole: `/g/A_Synk_1/Godot_v4.5.1-stable_win64.exe/Godot_v4.5.1-stable_win64_console.exe`)
+(Godot-Konsole: `/g/A_Synk_1/godot-console.cmd`)
 Export Android/Windows/Web nach größeren Phasen.
 
 ## Ausführung
