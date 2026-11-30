@@ -44,6 +44,8 @@ var explored: Dictionary = {}
 ## (Spieler-ID -> {Objekt-ID: {"rec": Eintrag aus resources, "round": Runde}}).
 ## Fehlt ein Objekt, war es beim letzten Hinsehen noch unberuehrt (voll).
 var memory: Dictionary = {}
+## Untersuchte besondere Orte: Orts-ID -> Spieler-ID (wer zuerst kam, siehe Sites)
+var sites: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
 ## Ohne Karte ist alles flach.
 var map: HexMap = null
@@ -101,6 +103,15 @@ func reveal(i: int, center: Vector2i) -> void:
 	for id in resources:
 		if vis.has(WorldObjects.id_cell(id)):
 			memory[pid][id] = {"rec": resources[id].duplicate(), "round": round_number}
+
+
+## Ganze Gegend aufdecken (Karte, Aussicht), ohne Sichtlinie.
+func reveal_area(i: int, center: Vector2i, radius: int) -> void:
+	var pid: String = players[i]["id"]
+	if not explored.has(pid):
+		explored[pid] = {}
+	for c in HexCoord.area(center, radius):
+		explored[pid]["%d,%d" % [c.x, c.y]] = 1
 
 
 ## Felder, die der Spieler gerade sieht (fuer Anzeige und Rohstoff-Stand).
@@ -248,6 +259,7 @@ func to_dict() -> Dictionary:
 		"needs_done": needs_done.duplicate(true),
 		"explored": explored.duplicate(true),
 		"memory": memory.duplicate(true),
+		"sites": sites.duplicate(),
 		"offers": offers.duplicate(true),
 		"offer_seq": offer_seq,
 	}
@@ -302,6 +314,10 @@ static func from_dict(d: Dictionary) -> GameState:
 		for key in d["explored"][pid]:
 			seen[str(key)] = 1
 		s.explored[str(pid)] = seen
+	var raw_sites = d.get("sites", {})
+	if raw_sites is Dictionary:
+		for id in raw_sites:
+			s.sites[str(id)] = str(raw_sites[id])
 	var mem = d.get("memory", {})
 	if mem is Dictionary:
 		for pid in mem:

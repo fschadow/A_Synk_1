@@ -149,6 +149,14 @@ static func generate(settings: Dictionary) -> Dictionary:
 			and not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_RIGHT)) \
 			and not objects.has(WorldObjects.make_id(c, WorldObjects.SLOT_TERRAIN)),
 		start_cell, village_count, rng))
+	# Besondere Orte (Ruinen, Steinkreise ...): 2-3 je 1600 Felder
+	objects.merge(Sites.place(cells, func(c): return types.get(c, Terrain.OCEAN), func(c): return types.has(c),
+		func(c):
+			for slot in [WorldObjects.SLOT_LEFT, WorldObjects.SLOT_RIGHT, WorldObjects.SLOT_TERRAIN, WorldObjects.SLOT_VILLAGE]:
+				if objects.has(WorldObjects.make_id(c, slot)):
+					return false
+			return true,
+		start_cell, rng))
 	return {"types": types, "flow": flow, "objects": objects, "start": start_cell}
 
 

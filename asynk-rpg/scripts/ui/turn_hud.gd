@@ -55,6 +55,7 @@ func _ready() -> void:
 	if _session:
 		_session.game_started.connect(_refresh)
 		_session.move_applied.connect(func(_m, s): _refresh(s))
+		_session.move_applied.connect(_on_find)
 		_session.turn_started.connect(_on_turn_started)
 		_session.move_rejected.connect(_show_hint)
 		_session.game_over.connect(_on_game_over)
@@ -422,6 +423,14 @@ func _on_turn_started(player_index: int, state: GameState) -> void:
 	if show:
 		_overlay_label.text = "%s ist dran\nGib das Gerät weiter." % state.current()["name"]
 		_overlay.visible = true
+
+
+## Fund an einem besonderen Ort melden (nur dem, der ihn gemacht hat).
+func _on_find(move: Dictionary, state: GameState) -> void:
+	if move.get("type") != GameRules.TYPE_INVESTIGATE or not Net.controls(int(move["player"])):
+		return
+	var f := Sites.find(state, move["target"], move["kind"])
+	_show_hint("%s: %s\nGefunden: %s" % [Sites.site_name(move["kind"]), f["text"], Sites.find_summary(f)], 6.0)
 
 
 func _show_hint(reason: String, seconds := 2.5) -> void:

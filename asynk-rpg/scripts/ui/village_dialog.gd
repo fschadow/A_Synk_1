@@ -182,6 +182,9 @@ func _refresh() -> void:
 	else:
 		_quest.text = "Auftrag: %s\nGesucht: %s · Belohnung: %s (+Beziehung)" % [
 			q["text"], Villages.items_text(q["want"]), Villages.items_text(q["reward"])]
+		var lost := GameRules.quest_overflow(state, i, q)
+		if not lost.is_empty():
+			_quest.text += "\n⚠ Zu viel zum Tragen: %s gehen verloren (vorher ins Lager bringen?)" % Villages.items_text(lost)
 		_give.visible = true
 		var move := GameRules.make_quest(state, _session.objects, _village_id)
 		var err := str(move.get("error", ""))

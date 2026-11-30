@@ -16,6 +16,7 @@ var _village_dialog: VillageDialog
 var village_view: VillageView
 var path_preview: PathPreview
 var resource_pips: ResourcePips
+var site_view: SiteView
 var tile_menu: TileMenu
 var fog: FogView
 var camp_view: CampView
@@ -73,6 +74,9 @@ func _ready() -> void:
 	resource_pips.name = "ResourcePips"
 	add_child(resource_pips)
 	Hud.ring_toggled.connect(resource_pips.set_show_ring)
+	site_view = SiteView.new()
+	site_view.name = "SiteView"
+	add_child(site_view)
 	tile_menu = TileMenu.new()
 	tile_menu.name = "TileMenu"
 	tile_menu.chosen.connect(_on_menu_chosen)

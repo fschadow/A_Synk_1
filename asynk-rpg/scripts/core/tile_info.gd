@@ -68,6 +68,21 @@ static func describe(state: GameState, map: HexMap, objects: WorldObjects, cell:
 	lines.append("%s · %s" % [title, "%d %s" % [cost, "Schritt" if cost == 1 else "Schritte"] if cost > 0 else "nicht begehbar"])
 	for id in objects.ids_at(cell):
 		var k := objects.kind(id)
+		if Sites.is_site(k):
+			var who := viewer if viewer >= 0 else state.current_player
+			if not Sites.is_known(state, who, id, k):
+				continue
+			var line := Sites.site_name(k)
+			if state.sites.has(id):
+				var finder := ""
+				for p in state.players:
+					if p["id"] == state.sites[id]:
+						finder = p["name"]
+				line += " · schon untersucht von %s" % finder
+			else:
+				line += " · noch nicht untersucht (%d Schritte)" % Sites.STEP_COST
+			lines.append(line)
+			continue
 		if Villages.is_village(k):
 			var a := Villages.animal(k)
 			var rel := Diplomacy.relation(state, state.current_player, id, k)

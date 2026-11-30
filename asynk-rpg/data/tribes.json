@@ -125,7 +125,8 @@
 			"companion": {"name": "Raben-Kundschafter", "text": "+2 Sicht (fliegt voraus)", "sight": 2},
 			"quests": [
 				{"id": "rabe_1", "text": "Wir sammeln Glänzendes. Bring uns ein Stück Erz!", "want": {"erz": 1}, "reward": {"selten": 1}},
-				{"id": "rabe_2", "text": "Für unsere Schriftrollen brauchen wir Fasern.", "want": {"fasern": 3}, "reward": {"kraeuter": 2}}
+				{"id": "rabe_2", "text": "Für unsere Schriftrollen brauchen wir Fasern.", "want": {"fasern": 3}, "reward": {"kraeuter": 2}},
+				{"id": "rabe_3", "text": "In alten Ruinen liegen Schätze aus früherer Zeit. Bring uns zwei Fundstücke!", "want": {"selten": 2}, "reward": {"erz": 2, "kraeuter": 2}}
 			]
 		},
 		"biber": {

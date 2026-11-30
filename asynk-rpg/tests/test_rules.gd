@@ -34,6 +34,8 @@ func _init() -> void:
 	test_exploration()
 	test_sight_heights()
 	test_fog_routes()
+	test_sites()
+	test_phase21_fixes()
 	test_resource_pips()
 	test_actions_and_collect_item()
 	test_modes()
@@ -419,7 +421,7 @@ func test_villages() -> void:
 	GameRules.apply(s, mv)
 	var inv: Dictionary = s.players[0]["inv"]
 	check(inv[ResourceConfig.AESTE] == 0 and inv[ResourceConfig.OBST] == 2, "Aeste weg, 2 Obst Belohnung")
-	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN, "Abgeben kostet keine Schritte")
+	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - GameRules.QUEST_STEP_COST, "Abgeben kostet 1 Schritt")
 	check(Villages.current_quest(s, "village_fuchs", 0)["id"] == "fuchs_2", "Danach der zweite Auftrag")
 	check(GameRules.validate(s, m, mv, o) != "", "Erledigten Auftrag nicht nochmal abgeben")
 	check(GameState.from_json(s.to_json()).players[0]["quests"] == ["fuchs_1"], "Erledigte Auftraege im Spielstand")
@@ -960,6 +962,105 @@ func test_fog_routes() -> void:
 			s.explored[s.players[0]["id"]]["%d,%d" % [x, y]] = 1
 	var known := GameRules.plan_route(s, m, 0, target)
 	check(not known.is_empty() and not known["path"].has(Vector2i(6, 1)), "Erkundet: Weg um das Wasser")
+
+
+func test_sites() -> void:
+	# Anzahl: 2-3 je 1600 Felder
+	var ok := true
+	for seed_value in 20:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var n := Sites.count_for(1600, rng)
+		var big := Sites.count_for(4900, rng)
+		if n < 2 or n > 3 or big < 6 or big > 9:
+			ok = false
+	check(ok, "Orte: 2-3 je 1600 Felder")
+	var gen := MapGen.generate({"preset": MapGen.PRESET_STANDARD, "size": "small", "seed": 42})
+	var placed := []
+	for id in gen["objects"]:
+		if Sites.is_site(gen["objects"][id]):
+			placed.append(WorldObjects.id_cell(id))
+	check(placed.size() >= 2 and placed.size() <= 3, "Kleine Karte (40x40): %d Orte" % placed.size())
+	var spaced := true
+	for a in placed:
+		for b in placed:
+			if a != b and HexCoord.distance(a, b) < Sites.MIN_GAP:
+				spaced = false
+	check(spaced, "Orte mit Abstand zueinander")
+
+	# Untersuchen: wer zuerst kommt
+	var m := small_map()
+	var o := small_objects()
+	var spring := WorldObjects.make_id(Vector2i(3, 0), WorldObjects.SLOT_SITE)
+	o.set_kind(spring, Sites.SPRING)
+	var s := new_state()
+	var a := GameRules.actions_at(s, m, o, 0, Vector2i(3, 0))
+	check(_entry(a, "investigate")["enabled"], "Menue: Untersuchen")
+	var plan := GameRules.make_investigate_at(s, m, o, Vector2i(3, 0))
+	check(not plan.has("error") and plan["moves"][-1]["type"] == GameRules.TYPE_INVESTIGATE, "Hinlaufen + Untersuchen")
+	for mv in plan.get("moves", []):
+		check(GameRules.validate(s, m, mv, o) == "", "Zug gueltig: %s" % mv["type"])
+		GameRules.apply(s, mv)
+	var f := Sites.find(s, spring, Sites.SPRING)
+	check(s.players[0]["inv"][ResourceConfig.KRAEUTER] == f["items"][ResourceConfig.KRAEUTER], "Fund im Gepaeck")
+	check(s.sites.get(spring) == s.players[0]["id"], "Ort gehoert dem Finder")
+	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 3 - Sites.STEP_COST, "Untersuchen kostet %d Schritte" % Sites.STEP_COST)
+	check(Sites.find(s, spring, Sites.SPRING) == f, "Fund ist fest (gleich auf allen Geraeten)")
+	check(GameState.from_json(s.to_json()).sites == s.sites, "Untersuchte Orte ueberleben JSON")
+	GameRules.apply(s, GameRules.make_end_turn(s))
+	s.players[1]["pos"] = Vector2i(3, 0)
+	s.reveal(1, Vector2i(3, 0))
+	var again := {"type": GameRules.TYPE_INVESTIGATE, "player": 1, "round": s.round_number, "target": spring, "kind": Sites.SPRING}
+	check(GameRules.validate(s, m, again, o) == "Schon untersucht", "Zweiter Spieler bekommt nichts mehr")
+	check(not _entry(GameRules.actions_at(s, m, o, 1, Vector2i(3, 0)), "investigate")["enabled"], "Menue: schon untersucht")
+	check(TileInfo.describe(s, m, o, Vector2i(3, 0), 1).contains("schon untersucht von A"), "Info nennt den Finder")
+
+	# Verborgene Orte nur mit genug Gespuer (PER + INT)
+	var hidden := ""
+	for x in 40:
+		var id := WorldObjects.make_id(Vector2i(x, 0), WorldObjects.SLOT_SITE)
+		if Sites.is_hidden(id, Sites.RUIN):
+			hidden = id
+			break
+	check(hidden != "", "Es gibt verborgene Ruinen")
+	var t := new_state()
+	t.reveal_area(0, WorldObjects.id_cell(hidden), 1)
+	t.players[0]["char"]["attrs"]["per"] = 3
+	t.players[0]["char"]["attrs"]["int"] = 3
+	check(not Sites.is_known(t, 0, hidden, Sites.RUIN), "Verborgen: mit wenig Gespuer unsichtbar")
+	t.players[0]["char"]["attrs"]["per"] = 6
+	t.players[0]["char"]["attrs"]["int"] = 6
+	check(Sites.is_known(t, 0, hidden, Sites.RUIN), "Verborgen: mit PER+INT >= %d sichtbar" % Sites.HIDDEN_SENSE)
+	check(not Sites.is_hidden(spring, Sites.SPRING), "Quellen sind nie verborgen")
+
+	# Steinkreis deckt die weite Gegend auf
+	var lm := long_map({Vector2i(3, 1): Terrain.HILLS})
+	var lo := WorldObjects.from_dict({"3,1,S": Sites.STONES})
+	var u := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], 0, "t", {}, [], lm)
+	check(not u.is_explored(0, Vector2i(11, 2)), "Ferne Ecke noch unerkundet")
+	for mv in GameRules.make_investigate_at(u, lm, lo, Vector2i(3, 1)).get("moves", []):
+		GameRules.apply(u, mv)
+	check(u.sites.has("3,1,S") and u.is_explored(0, Vector2i(11, 2)), "Steinkreis: Aussicht deckt auf")
+
+
+func test_phase21_fixes() -> void:
+	# Nachwachsen behaelt den Teilfortschritt
+	var s := new_state()
+	var tree := "1,0,L"
+	s.round_number = 3
+	s.resources[tree] = {"amount": 1, "since": 1, "gone": false}
+	GameRules.apply(s, {"type": GameRules.TYPE_HARVEST, "player": 0, "round": 3, "action": ResourceConfig.ACT_COLLECT,
+		"target": tree, "kind": ResourceConfig.KIND_TREE_APPLE, "item": ResourceConfig.OBST})
+	check(s.resource_amount(tree, ResourceConfig.KIND_TREE_APPLE) == 0, "Abgesammelt")
+	s.round_number = 1 + ResourceConfig.REGROW_ROUNDS
+	check(s.resource_amount(tree, ResourceConfig.KIND_TREE_APPLE) == 1, "Teilfortschritt bleibt: waechst nach %d Runden ab dem alten Stand" % ResourceConfig.REGROW_ROUNDS)
+	# Belohnung ueber dem Traglimit wird gemeldet
+	var q := Villages.quest_by_id("fuchs_1")
+	var limit := s.carry_limit(0)
+	s.players[0]["inv"][ResourceConfig.OBST] = limit - 1
+	check(GameRules.quest_overflow(s, 0, q) == {ResourceConfig.OBST: 1}, "Warnung: 1 Obst ginge verloren")
+	s.players[0]["inv"][ResourceConfig.OBST] = 0
+	check(GameRules.quest_overflow(s, 0, q).is_empty(), "Keine Warnung mit Platz")
 
 
 func test_resource_pips() -> void:

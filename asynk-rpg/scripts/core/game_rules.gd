@@ -55,6 +55,11 @@ const TYPE_WITHDRAW := "withdraw"
 ## Zuege bei einem Tier-Stamm (Figur muss im oder am Dorf stehen, kostet keine Schritte).
 const TRIBE_TYPES := [TYPE_QUEST, TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT]
 const TYPE_SET_GOAL := "set_goal"
+## Besonderen Ort untersuchen (siehe Sites)
+const TYPE_INVESTIGATE := "investigate"
+const ACT_INVESTIGATE := "investigate"
+## Auftrag abgeben kostet einen Schritt
+const QUEST_STEP_COST := 1
 const MAX_PLAYERS := 20
 
 
@@ -139,6 +144,8 @@ static func find_target(state: GameState, objects: WorldObjects, cell: Vector2i,
 ## hinlaufen, dann abbauen. Liefert {"moves": [...]} oder {"error": "..."}.
 static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i, action: String,
 		item: String = "") -> Dictionary:
+	if action == ACT_INVESTIGATE:
+		return make_investigate_at(state, map, objects, cell)
 	var target := find_target(state, objects, cell, action, item)
 	if target == "":
 		return {"error": _nothing_here(action)}
@@ -174,6 +181,70 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 		return {"error": err}
 	moves.append(harvest)
 	return {"moves": moves}
+
+
+## Besonderer Ort auf dem Feld ("" = keiner).
+static func site_at(objects: WorldObjects, cell: Vector2i) -> String:
+	if objects == null:
+		return ""
+	var id := WorldObjects.make_id(cell, WorldObjects.SLOT_SITE)
+	return id if Sites.is_site(objects.kind(id)) else ""
+
+
+## Hinlaufen (falls noetig) + Ort untersuchen, oder {"error": ...}.
+static func make_investigate_at(state: GameState, map: HexMap, objects: WorldObjects, cell: Vector2i) -> Dictionary:
+	var id := site_at(objects, cell)
+	if id == "" or not Sites.is_known(state, state.current_player, id, objects.kind(id)):
+		return {"error": "Hier gibt es nichts Besonderes"}
+	if state.sites.has(id):
+		return {"error": "Schon untersucht"}
+	var moves: Array[Dictionary] = []
+	var me := state.current()
+	var walk := 0
+	if me["pos"] != cell:
+		var w := make_move_to(state, map, cell)
+		if w.is_empty():
+			return {"error": "Feld nicht erreichbar"}
+		walk = w["cost"]
+		moves.append(w)
+	if walk + Sites.STEP_COST > me["steps_left"]:
+		return {"error": "Nicht genug Schritte zum Hinlaufen und Untersuchen (%d)" % (walk + Sites.STEP_COST)}
+	moves.append({"type": TYPE_INVESTIGATE, "player": state.current_player, "round": state.round_number,
+		"target": id, "kind": objects.kind(id)})
+	return {"moves": moves}
+
+
+static func _validate_investigate(state: GameState, move: Dictionary, objects: WorldObjects) -> String:
+	if objects == null:
+		return "Keine Kartenobjekte bekannt"
+	var id := str(move.get("target", ""))
+	var kind := objects.kind(id)
+	if not Sites.is_site(kind) or str(move.get("kind", "")) != kind:
+		return "Hier gibt es nichts Besonderes"
+	var i := int(move["player"])
+	if not Sites.is_known(state, i, id, kind):
+		return "Diesen Ort kennst du nicht"
+	if state.sites.has(id):
+		return "Schon untersucht"
+	var me := state.players[i]
+	if me["pos"] != WorldObjects.id_cell(id):
+		return "Geh zuerst hin"
+	if me["steps_left"] < Sites.STEP_COST:
+		return "Untersuchen braucht %d Schritte" % Sites.STEP_COST
+	return ""
+
+
+## Wer zuerst kommt: Fund ins Gepaeck (bis zur Tragegrenze), Karte aufdecken.
+static func _apply_investigate(state: GameState, m: Dictionary) -> void:
+	var i: int = m["player"]
+	var me := state.players[i]
+	me["steps_left"] -= Sites.STEP_COST
+	state.sites[m["target"]] = me["id"]
+	var f := Sites.find(state, m["target"], m["kind"])
+	for item in f["items"]:
+		me["inv"][item] = mini(me["inv"][item] + int(f["items"][item]), state.carry_limit(i))
+	if not f["reveal"].is_empty():
+		state.reveal_area(i, f["reveal"][0], f["reveal"][1])
 
 
 static func _nothing_here(action: String) -> String:
@@ -238,6 +309,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 			return ""
 		TYPE_HARVEST:
 			return _validate_harvest(state, map, move, objects)
+		TYPE_INVESTIGATE:
+			return _validate_investigate(state, move, objects)
 		TYPE_QUEST:
 			return _validate_quest(state, map, move, objects)
 		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
@@ -312,7 +385,22 @@ static func _validate_quest(state: GameState, map: HexMap, move: Dictionary, obj
 	for item in q["want"]:
 		if me["inv"][item] < q["want"][item]:
 			return "Dir fehlt noch: %s" % Villages.items_text(q["want"])
+	if me["steps_left"] < QUEST_STEP_COST:
+		return "Abgeben braucht %d Schritt" % QUEST_STEP_COST
 	return ""
+
+
+## Was von der Belohnung wegen der Tragegrenze verloren ginge ({item: n}).
+static func quest_overflow(state: GameState, player: int, q: Dictionary) -> Dictionary:
+	var me := state.players[player]
+	var limit := state.carry_limit(player)
+	var lost := {}
+	for item in q.get("reward", {}):
+		var have: int = me["inv"][item] - int(q.get("want", {}).get(item, 0))
+		var over: int = have + int(q["reward"][item]) - limit
+		if over > 0:
+			lost[item] = over
+	return lost
 
 
 ## Zug bei einem Tier-Stamm bauen (fuer den aktuellen Spieler).
@@ -464,6 +552,8 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			state.players[m["player"]]["goal"] = null if m["cell"] == null else _cell(m["cell"])
 		TYPE_HARVEST:
 			_apply_harvest(state, m)
+		TYPE_INVESTIGATE:
+			_apply_investigate(state, m)
 		TYPE_GIFT, TYPE_TRADE, TYPE_PICKUP, TYPE_RECRUIT:
 			_apply_tribe(state, m)
 		TYPE_DISMISS:
@@ -480,6 +570,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			Trade.apply_withdraw(state, m)
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
+			me["steps_left"] -= QUEST_STEP_COST
 			var q := Villages.quest_by_id(m["quest"])
 			for item in q.get("want", {}):
 				me["inv"][item] -= q["want"][item]
@@ -529,9 +620,16 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true,
 			"regrow": bool(m.get("regrow", false))}
 		return
-	var left := state.resource_amount(target, kind) - 1
+	var before := state.resource_amount(target, kind)
+	var left := before - 1
 	var gone: bool = left <= 0 and not ResourceConfig.regrows(kind)
-	state.resources[target] = {"amount": left, "since": state.round_number, "gone": gone}
+	# Angefangenes Nachwachsen nicht verlieren: Teilfortschritt mitnehmen
+	# (nur solange der Vorrat nicht schon voll war).
+	var since := state.round_number
+	var old: Dictionary = state.resources.get(target, {})
+	if ResourceConfig.regrows(kind) and not old.is_empty() and not old["gone"] and before < ResourceConfig.stock(kind):
+		since -= (state.round_number - int(old["since"])) % ResourceConfig.REGROW_ROUNDS
+	state.resources[target] = {"amount": left, "since": since, "gone": gone}
 
 
 static func _apply_tribe(state: GameState, m: Dictionary) -> void:
@@ -879,6 +977,21 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 	var seen := {}
 	for id in objects.ids_at(cell):
 		var kind := objects.kind(id)
+		if Sites.is_site(kind):
+			if not Sites.is_known(state, player, id, kind):
+				continue
+			var e := {"id": "investigate", "action": ACT_INVESTIGATE, "item": "", "target": id,
+				"text": "Untersuchen (%s)" % Sites.site_name(kind), "enabled": false, "reason": ""}
+			if state.sites.has(id):
+				e["reason"] = "Schon untersucht"
+			elif not my_turn:
+				e["reason"] = not_turn
+			else:
+				var plan := make_investigate_at(state, map, objects, cell)
+				e["reason"] = plan.get("error", "")
+				e["enabled"] = e["reason"] == ""
+			out.append(e)
+			continue
 		if Villages.is_village(kind):
 			var v := {"id": "village", "action": "village", "item": "", "target": id,
 				"text": "Dorf besuchen (%s)" % Villages.animal(kind).get("village", "Dorf"), "enabled": true, "reason": ""}

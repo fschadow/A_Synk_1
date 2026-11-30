@@ -151,6 +151,11 @@ func _add_standard_villages() -> void:
 		start_cells[0], GameData.species_order().size(), rng)
 	for id in placed:
 		objects.set_kind(id, placed[id])
+	# Besondere Orte (gemalte Karte kennt nur Wiese: dort Ruinen und Quellen)
+	var sites := Sites.place(map.cells(), func(c): return map.kind_at(c), func(c): return map.is_walkable(c),
+		func(c): return map.is_land(c) and objects.ids_at(c).is_empty(), start_cells[0], rng)
+	for id in sites:
+		objects.set_kind(id, sites[id])
 
 
 ## Kompletten Spielstand uebernehmen (LAN-Start, Wiederbeitritt, Neuabgleich).
