@@ -36,7 +36,7 @@ extends RefCounted
 
 ## Schritte des Standard-Charakters (Tests/alte Aufrufe). Im Spiel kommen die
 ## Schritte aus den Attributen (GameState.move_points).
-const STEPS_PER_TURN := 4
+const STEPS_PER_TURN := 6
 
 const TYPE_MOVE := "move"
 const TYPE_END_TURN := "end_turn"
@@ -501,6 +501,8 @@ static func apply(state: GameState, move: Dictionary) -> void:
 					Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
 				state.round_number += 1
 			state.players[state.current_player]["steps_left"] = state.move_points(state.current_player)
+			# Was der Spieler jetzt (neues Wetter, andere Zuege) sieht, merken.
+			state.reveal(state.current_player, state.players[state.current_player]["pos"])
 	state.history.append(m)
 
 
@@ -586,21 +588,59 @@ static func make_set_goal(state: GameState, cell: Variant) -> Dictionary:
 ## volle Schritte (Ausdauer). turns = Anzahl Zuege bis zum Ziel.
 ## Andere Figuren blockieren nur im laufenden Zug: der Weg darf spaeter durch
 ## ihre Felder fuehren (wird beim Weiterlaufen neu berechnet).
-static func plan_route(state: GameState, map: HexMap, player: int, target: Vector2i) -> Dictionary:
+##
+## Nebel: Der Weg fuehrt nur durch erkundete Felder klug ans Ziel. Liegt das
+## Ziel im Nebel, geht es bis zum Rand des Erkundeten klug und ab dort gerade
+## (man weiss ja nicht, was kommt). Fuer die Vorschau kostet jedes Nebelfeld
+## 1 Schritt (real = false); mit real = true zaehlen die echten Kosten und der
+## Weg endet vor dem ersten unpassierbaren Nebelfeld ("blocked": true).
+static func plan_route(state: GameState, map: HexMap, player: int, target: Vector2i, real: bool = false) -> Dictionary:
 	var me := state.players[player]
 	var start: Vector2i = me["pos"]
 	if target == start or not map.is_walkable(target):
 		return {}
-	var cost := cost_func(state, map)
+	var true_cost := cost_func(state, map)
 	var occupied := state.occupied_cells(player)
 	if occupied.has(target):
 		return {}
-	# Erst mit allen Figuren als Hindernis, sonst ohne (dann zaehlen sie nur jetzt).
-	var path := map.find_path(start, target, occupied, -1, cost)
+	var known := func(c: Vector2i) -> int:
+		return true_cost.call(c) if state.is_explored(player, c) else 0
+	var blocked := false
+	var path: Array[Vector2i] = []
+	if state.is_explored(player, target):
+		path = _find_known(map, start, target, occupied, known, true_cost)
+	else:
+		# Gerade Linie zum Ziel; der erkundete Anfang wird klug gelaufen.
+		var line := Sight.line(start, target)
+		var k := 1
+		while k < line.size() and state.is_explored(player, line[k]):
+			k += 1
+		var entry := k - 1
+		var head: Array[Vector2i] = []
+		while entry > 0:
+			head = _find_known(map, start, line[entry], occupied, known, true_cost)
+			if not head.is_empty():
+				break
+			entry -= 1
+		path = head
+		for i in range(entry + 1, line.size()):
+			var c: Vector2i = line[i]
+			if not map.is_walkable(c):
+				blocked = true
+				break
+			var explored := state.is_explored(player, c)
+			if (explored or real) and true_cost.call(c) <= 0:
+				if explored and not real:
+					return {}  # bekanntes Hindernis auf der Linie
+				blocked = true
+				break
+			path.append(c)
 	if path.is_empty():
-		path = map.find_path(start, target, [], -1, cost)
-	if path.is_empty():
-		return {}
+		return {"blocked": true} if blocked else {}
+	var cost := true_cost
+	if not real:
+		cost = func(c: Vector2i) -> int:
+			return true_cost.call(c) if state.is_explored(player, c) else 1
 	var full := state.move_points(player)
 	var budget: int = me["steps_left"] if player == state.current_player else full
 	var segments: Array = [[]]
@@ -621,18 +661,40 @@ static func plan_route(state: GameState, map: HexMap, player: int, target: Vecto
 			used = 0
 		used += step
 		segments[-1].append(c)
-	return {"path": path, "segments": segments, "turns": segments.size(), "cost": total}
+	return {"path": path, "segments": segments, "turns": segments.size(), "cost": total, "blocked": blocked}
+
+
+## Kluger Weg nur ueber erkundete Felder; geht das nicht, ueber alle.
+## Erst mit allen Figuren als Hindernis, sonst ohne (dann zaehlen sie nur jetzt).
+static func _find_known(map: HexMap, from: Vector2i, to: Vector2i, occupied: Array, known: Callable,
+		true_cost: Callable) -> Array[Vector2i]:
+	for cost in [known, true_cost]:
+		var path := map.find_path(from, to, occupied, -1, cost)
+		if path.is_empty():
+			path = map.find_path(from, to, [], -1, cost)
+		if not path.is_empty():
+			return path
+	var empty: Array[Vector2i] = []
+	return empty
 
 
 ## Zuege fuer "zum Ziel laufen": im ersten Zug so weit es geht, und das Ziel
 ## merken, falls es nicht in diesem Zug erreicht wird. {"moves": [...]} oder {"error": ...}.
 static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) -> Dictionary:
-	var plan := plan_route(state, map, state.current_player, target)
-	if plan.is_empty():
+	var plan := plan_route(state, map, state.current_player, target, true)
+	var me := state.current()
+	if plan.get("path", []).is_empty():
+		if plan.get("blocked", false):
+			if me.get("goal") != null:
+				return {"moves": [make_set_goal(state, null)], "turns": 0, "blocked": true}
+			return {"error": "Weg versperrt"}
 		return {"error": "Feld nicht erreichbar"}
 	var moves: Array[Dictionary] = []
-	var me := state.current()
-	if plan["turns"] > 1 and me.get("goal") != target:
+	if plan["blocked"]:
+		# Hindernis im Nebel: bis davor laufen, Ziel aufgeben.
+		if me.get("goal") != null and not plan["segments"][0].is_empty():
+			moves.append(make_set_goal(state, null))
+	elif plan["turns"] > 1 and me.get("goal") != target:
 		moves.append(make_set_goal(state, target))
 	var seg: Array = plan["segments"][0]
 	if not seg.is_empty():
@@ -728,7 +790,7 @@ static func is_explored(state: GameState, player: int, cell: Vector2i) -> bool:
 
 ## Liegt das Feld gerade in Erkundungsweite (aktueller Bestand sichtbar)?
 static func in_explore_range(state: GameState, player: int, cell: Vector2i) -> bool:
-	return HexMap.distance(state.players[player]["pos"], cell) <= explore_range(state, player)
+	return state.visible_now(player).has(cell)
 
 
 ## Was ein Objekt fuer die Anzeige ist: "wood", "stone", "fish" oder "".
@@ -754,15 +816,25 @@ static func resource_icon(kind: String) -> String:
 ## Was der Spieler ueber dieses Objekt weiss (fuer die Ressourcen-Pips).
 ## {} = nichts, sonst {"icon", "max", "filled", "known"} (known = aktueller Bestand bekannt).
 static func resource_info(state: GameState, player: int, id: String, kind: String) -> Dictionary:
+	return resource_info_seen(state, player, id, kind, state.visible_now(player))
+
+
+## Wie resource_info, mit schon berechneter Sicht (visible_now), damit die
+## Anzeige sie nicht fuer jedes Objekt neu ausrechnet. Ausserhalb der Sicht
+## gilt der zuletzt gesehene Stand.
+static func resource_info_seen(state: GameState, player: int, id: String, kind: String, vis: Dictionary) -> Dictionary:
 	var icon := resource_icon(kind)
-	if icon == "" or state.is_gone(id):
+	if icon == "":
 		return {}
 	var cell := WorldObjects.id_cell(id)
-	var near := in_explore_range(state, player, cell)
+	var near := vis.has(cell)
 	if not near and (icon == "fish" and kind != ResourceConfig.KIND_PUDDLE or not is_explored(state, player, cell)):
 		return {}
+	if (state.is_gone(id) if near else state.remembered_gone(player, id)):
+		return {}
 	var full := ResourceConfig.stock(kind)
-	return {"icon": icon, "max": full, "filled": state.resource_amount(id, kind) if near else 0, "known": near}
+	var amount := state.resource_amount(id, kind) if near else state.remembered_amount(player, id, kind)
+	return {"icon": icon, "max": full, "filled": amount, "known": near}
 
 
 ## Sorten, die man an diesem Objekt gerade sammeln kann (Jahreszeit).
@@ -871,10 +943,10 @@ static func sight_range(state: GameState, player: int) -> int:
 	return state.sight_range(player)
 
 
-## Erkundungsweite: hier sieht man den aktuellen Bestand der Rohstoffe
-## (halbe Sichtweite, mindestens 1).
+## Erkundungsweite = Sichtweite: dort sieht man den aktuellen Bestand der
+## Rohstoffe (Hoehen verdecken, siehe Sight).
 static func explore_range(state: GameState, player: int) -> int:
-	return maxi(1, state.sight_range(player) / 2)
+	return state.sight_range(player)
 
 
 ## Spielt eine Liste von Zuegen auf einem Startstand nach. Bricht beim ersten

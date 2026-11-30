@@ -3,12 +3,11 @@ extends Node2D
 ## Ressourcen-Symbole an den Feldern (wie in Civilization), fuer den Spieler,
 ## der gerade an diesem Geraet dran ist (Hotseat: wechselt mit dem Zug):
 ## - nie erkundet -> nichts
-## - erkundet, aber gerade nicht in Erkundungsweite -> Symbol + Hoechstmenge
-##   als graue Pips (man weiss nur, was dort grundsaetzlich waechst)
-## - in Erkundungsweite -> gefuellte Pips = aktueller Bestand, Rest leer
-## Gewaesser (Fische) nur in Erkundungsweite, sonst waere das Meer voller Pips.
+## - erkundet, aber gerade nicht in Sicht -> zuletzt gesehener Stand, blass
+## - in Sicht (mit Hoehen, siehe Sight) -> gefuellte Pips = aktueller Bestand
+## Gewaesser (Fische) nur in Sicht, sonst waere das Meer voller Pips.
 ## "Erkundet" = schon einmal in Sichtweite (Nebel des Krieges, FogView).
-## Dazu ein dezenter Ring fuer die Erkundungsweite um die Figur.
+## Dazu ein dezenter Ring fuer die Sichtweite um die Figur.
 ## Aendert den Spielstand nie.
 
 ## Unter diesem Kartenmassstab (Zoom * Skalierung) keine Pips (zu klein).
@@ -84,9 +83,10 @@ func _draw() -> void:
 	if get_viewport().get_canvas_transform().get_scale().x < MIN_SCALE:
 		return
 	var font := ThemeDB.fallback_font
+	var vis := s.visible_now(who)
 	# Mehrere Objekte auf einem Feld nebeneinander (je eine Zeile).
 	for id in _session.objects.ids():
-		var info := GameRules.resource_info(s, who, id, _session.objects.kind(id))
+		var info := GameRules.resource_info_seen(s, who, id, _session.objects.kind(id), vis)
 		if info.is_empty():
 			continue
 		var cell := WorldObjects.id_cell(id)
@@ -108,8 +108,8 @@ func _draw_pips(at: Vector2, info: Dictionary, font: Font) -> void:
 		13 if letter.length() > 1 else 15, Color.BLACK)
 	for k in n:
 		var p := Vector2(x + ICON_R * 2 + 4 + PIP_GAP * k + PIP_R, at.y)
-		if info["known"] and k < int(info["filled"]):
-			draw_circle(p, PIP_R, Color(1, 0.92, 0.5))
+		if k < int(info["filled"]):
+			draw_circle(p, PIP_R, Color(1, 0.92, 0.5) if info["known"] else Color(0.72, 0.68, 0.5))
 		else:
 			draw_arc(p, PIP_R - 1, 0, TAU, 12, Color(0.75, 0.75, 0.75, 0.9), 2.0)
 

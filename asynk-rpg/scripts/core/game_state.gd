@@ -40,6 +40,13 @@ var alliances: Dictionary = {}
 var needs_done: Dictionary = {}
 ## Erkundete Felder (Nebel des Krieges): Spieler-ID -> {"x,y": 1}
 var explored: Dictionary = {}
+## Was jeder Spieler zuletzt von angefassten Rohstoffen gesehen hat
+## (Spieler-ID -> {Objekt-ID: {"rec": Eintrag aus resources, "round": Runde}}).
+## Fehlt ein Objekt, war es beim letzten Hinsehen noch unberuehrt (voll).
+var memory: Dictionary = {}
+## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
+## Ohne Karte ist alles flach.
+var map: HexMap = null
 ## Offene Handelsangebote zwischen Spielern (siehe Trade)
 var offers: Array = []
 var offer_seq: int = 0
@@ -48,9 +55,10 @@ var offer_seq: int = 0
 ## steps_per_turn wird nicht mehr benutzt (Bewegung kommt aus den Attributen),
 ## bleibt aber fuer bestehende Aufrufe in der Signatur.
 static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0, p_map_id: String = "",
-		p_settings: Dictionary = {}, chars: Array = []) -> GameState:
+		p_settings: Dictionary = {}, chars: Array = [], p_map: HexMap = null) -> GameState:
 	assert(names.size() == start_cells.size())
 	var s := GameState.new()
+	s.map = p_map
 	s.map_id = p_map_id
 	s.settings = GameModes.migrate(p_settings.duplicate(true))
 	for i in names.size():
@@ -78,14 +86,26 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 	}
 
 
-## Felder um center fuer den Spieler aufdecken (Sichtweite PER + INT).
+## Felder, die der Spieler von center aus sieht, aufdecken (Sichtweite
+## PER + INT, Hoehen siehe Sight) und sich den Stand der Rohstoffe dort merken.
 func reveal(i: int, center: Vector2i) -> void:
 	var pid: String = players[i]["id"]
 	if not explored.has(pid):
 		explored[pid] = {}
 	var seen: Dictionary = explored[pid]
-	for c in HexCoord.area(center, sight_range(i)):
+	var vis := Sight.visible_set(map, center, sight_range(i))
+	for c in vis:
 		seen["%d,%d" % [c.x, c.y]] = 1
+	if not memory.has(pid):
+		memory[pid] = {}
+	for id in resources:
+		if vis.has(WorldObjects.id_cell(id)):
+			memory[pid][id] = {"rec": resources[id].duplicate(), "round": round_number}
+
+
+## Felder, die der Spieler gerade sieht (fuer Anzeige und Rohstoff-Stand).
+func visible_now(i: int) -> Dictionary:
+	return Sight.visible_set(map, players[i]["pos"], sight_range(i))
 
 
 func is_explored(i: int, cell: Vector2i) -> bool:
@@ -122,19 +142,31 @@ func occupied_cells(except_player: int = -1) -> Array[Vector2i]:
 ## Aktueller Vorrat eines Objekts (0, wenn gefaellt/leer). Nachwachsen wird
 ## hier ausgerechnet, damit niemand jede Runde ueber alle Objekte laufen muss.
 func resource_amount(id: String, kind: String) -> int:
+	return _amount_of(resources.get(id, {}), kind, round_number)
+
+
+## Vorrat aus einem resources-Eintrag ({} = unberuehrt) zur Runde at.
+static func _amount_of(r: Dictionary, kind: String, at: int) -> int:
 	var full: int = ResourceConfig.stock(kind)
-	if not resources.has(id):
+	if r.is_empty():
 		return full
-	var r: Dictionary = resources[id]
 	if r["gone"]:
 		# Waldbaum, der nachwaechst: nach FOREST_REGROW_ROUNDS wieder voll da.
-		if r.get("regrow", false) and round_number - int(r["since"]) >= ResourceConfig.FOREST_REGROW_ROUNDS:
+		if r.get("regrow", false) and at - int(r["since"]) >= ResourceConfig.FOREST_REGROW_ROUNDS:
 			return full
 		return 0
 	var amount: int = r["amount"]
 	if ResourceConfig.regrows(kind):
-		amount += (round_number - int(r["since"])) / ResourceConfig.REGROW_ROUNDS
+		amount += (at - int(r["since"])) / ResourceConfig.REGROW_ROUNDS
 	return mini(amount, full)
+
+
+## Vorrat, wie ihn der Spieler zuletzt gesehen hat.
+func remembered_amount(i: int, id: String, kind: String) -> int:
+	var m: Dictionary = memory.get(players[i]["id"], {})
+	if not m.has(id):
+		return ResourceConfig.stock(kind)
+	return _amount_of(m[id]["rec"], kind, int(m[id]["round"]))
 
 
 ## Aktuelle Jahreszeit (Terrain.SPRING..WINTER) oder -1 ohne Jahreszeiten.
@@ -163,6 +195,15 @@ func winter_level() -> int:
 	return Terrain.winter_level_for(int(settings.get("map", {}).get("seed", 0)), year())
 
 
+## War das Objekt beim letzten Hinsehen des Spielers weg (gefaellt/erschoepft)?
+func remembered_gone(i: int, id: String) -> bool:
+	var e: Dictionary = memory.get(players[i]["id"], {}).get(id, {})
+	if e.is_empty() or not e["rec"]["gone"]:
+		return false
+	var r: Dictionary = e["rec"]
+	return not (r.get("regrow", false) and int(e["round"]) - int(r["since"]) >= ResourceConfig.FOREST_REGROW_ROUNDS)
+
+
 func is_gone(id: String) -> bool:
 	if not resources.has(id) or not resources[id]["gone"]:
 		return false
@@ -171,7 +212,9 @@ func is_gone(id: String) -> bool:
 
 
 func duplicate_state() -> GameState:
-	return GameState.from_dict(to_dict())
+	var s := GameState.from_dict(to_dict())
+	s.map = map
+	return s
 
 
 func to_dict() -> Dictionary:
@@ -204,6 +247,7 @@ func to_dict() -> Dictionary:
 		"alliances": alliances.duplicate(true),
 		"needs_done": needs_done.duplicate(true),
 		"explored": explored.duplicate(true),
+		"memory": memory.duplicate(true),
 		"offers": offers.duplicate(true),
 		"offer_seq": offer_seq,
 	}
@@ -258,6 +302,16 @@ static func from_dict(d: Dictionary) -> GameState:
 		for key in d["explored"][pid]:
 			seen[str(key)] = 1
 		s.explored[str(pid)] = seen
+	var mem = d.get("memory", {})
+	if mem is Dictionary:
+		for pid in mem:
+			var per := {}
+			for id in mem[pid]:
+				var e: Dictionary = mem[pid][id]
+				var r: Dictionary = e.get("rec", {})
+				per[str(id)] = {"round": int(e.get("round", 1)), "rec": {"amount": int(r.get("amount", 0)),
+					"since": int(r.get("since", 1)), "gone": bool(r.get("gone", false)), "regrow": bool(r.get("regrow", false))}}
+			s.memory[str(pid)] = per
 	for entry in s.needs_done.values():
 		for v in entry.values():
 			var items := {}

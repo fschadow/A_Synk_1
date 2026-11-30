@@ -118,16 +118,18 @@ static func companion_ability(companion) -> Dictionary:
 	return GameData.species(str(companion.get("species", ""))).get("companion", {})
 
 
+## Bewegung: Attribut-Wert x 1,5 (gerundet).
 static func move_points(c: Dictionary) -> int:
-	return maxi(1, effect(c, "move"))
+	return maxi(1, (effect(c, "move") * 3 + 1) / 2)
 
 
 static func carry_limit(c: Dictionary, companion = {}) -> int:
 	return effect(c, "carry") + int(companion_ability(companion).get("carry", 0))
 
 
+## Sicht: (Attribut-Wert + Begleiter) x 2.
 static func sight_range(c: Dictionary, companion = {}) -> int:
-	return maxi(1, effect(c, "sight") + int(companion_ability(companion).get("sight", 0)))
+	return maxi(1, 2 * (effect(c, "sight") + int(companion_ability(companion).get("sight", 0))))
 
 
 ## Faktor fuer Beziehungs-Gewinne (Geschenke, Auftraege): 1.0 bei CHA+WIL = 8.

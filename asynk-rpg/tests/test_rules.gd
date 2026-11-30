@@ -32,6 +32,8 @@ func _init() -> void:
 	test_ui_scale()
 	test_routes()
 	test_exploration()
+	test_sight_heights()
+	test_fog_routes()
 	test_resource_pips()
 	test_actions_and_collect_item()
 	test_modes()
@@ -79,7 +81,8 @@ func test_pathfinding() -> void:
 func test_move_and_turn_order() -> void:
 	var m := small_map()
 	var s := new_state()
-	check(s.current_player == 0 and s.current()["steps_left"] == 4, "A beginnt mit 4 Schritten")
+	check(s.current_player == 0 and s.current()["steps_left"] == GameRules.STEPS_PER_TURN, "A beginnt mit 6 Schritten")
+	s.players[0]["steps_left"] = 4
 	var mv := GameRules.make_move_to(s, m, Vector2i(2, 0))
 	check(not mv.is_empty(), "A kann 2 Felder weit gehen")
 	check(GameRules.validate(s, m, mv) == "", "Zug ist gueltig")
@@ -89,7 +92,7 @@ func test_move_and_turn_order() -> void:
 	check(GameRules.make_move_to(s, m, Vector2i(5, 0)).is_empty(), "3 Felder geht nicht mehr")
 	GameRules.apply(s, GameRules.make_end_turn(s))
 	check(s.current_player == 1 and s.round_number == 1, "B ist dran, noch Runde 1")
-	check(s.players[1]["steps_left"] == 4 and s.players[0]["steps_left"] == 0, "Schritte wurden weitergegeben")
+	check(s.players[1]["steps_left"] == GameRules.STEPS_PER_TURN and s.players[0]["steps_left"] == 0, "Schritte wurden weitergegeben")
 	GameRules.apply(s, GameRules.make_end_turn(s))
 	check(s.current_player == 0 and s.round_number == 2, "Wieder A, Runde 2")
 	check(s.history.size() == 3, "3 Zuege im Verlauf")
@@ -104,6 +107,7 @@ func test_invalid_moves() -> void:
 	check(GameRules.validate(s, m, jump) != "", "Springen ist verboten")
 	var hole := {"type": "move", "player": 0, "round": 1, "path": [[1, 1], [2, 2]]}
 	check(GameRules.validate(s, m, hole) != "", "Loch ist nicht begehbar")
+	s.players[0]["steps_left"] = 4
 	var too_far := {"type": "move", "player": 0, "round": 1, "path": [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]}
 	check(GameRules.validate(s, m, too_far) != "", "Mehr als 4 Schritte verboten")
 	var old_round := {"type": "end_turn", "player": 0, "round": 7}
@@ -165,7 +169,7 @@ func test_harvest() -> void:
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) == "", "Sammeln am Apfelbaum geht")
 	var inv: Dictionary = s.current()["inv"]
 	check(inv[ResourceConfig.AESTE] == 1 and inv[ResourceConfig.OBST] == 1, "Sammeln gibt Ast + Obst")
-	check(s.current()["steps_left"] == 2, "Laufen + Sammeln kostet 2 Schritte")
+	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 2, "Laufen + Sammeln kostet 2 Schritte")
 	check(s.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Vorrat sinkt auf 2")
 	# Stein abbauen auf demselben Feld (kein Laufen).
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Mine geht")
@@ -175,7 +179,7 @@ func test_harvest() -> void:
 	check(s.current()["inv"][ResourceConfig.HOLZ] == ResourceConfig.FELL_WOOD, "Faellen gibt Holz")
 	check(s.is_gone("1,0,L"), "Baum ist nach dem Faellen weg")
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) != "", "Gefaellter Baum: kein Sammeln mehr")
-	check(s.current()["steps_left"] == 0, "Alle Schritte verbraucht")
+	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 4, "4 Schritte verbraucht")
 	# Falsche Faehigkeit / leeres Feld
 	var s2 := new_state()
 	check(run_action(s2, m, o, Vector2i(0, 1), ResourceConfig.ACT_MINE) != "", "Keine Steine auf der Pfuetze")
@@ -450,7 +454,7 @@ func test_attributes() -> void:
 	check(Attributes.value(c, "per") == int(c["attrs"]["per"]) + 1, "Fuchs: +1 Wahrnehmung")
 	var fast := Attributes.normalize_char({"species": "hase", "attrs": {"str": 3, "end": 7, "per": 3, "dex": 7, "cha": 3, "int": 3, "wil": 3}})
 	check(Attributes.validate_creation(fast) == "", "Schneller Hase gueltig")
-	check(Attributes.move_points(fast) == 2 + (7 + 8) / 4, "Bewegung = 2 + (END+DEX)/4 (Hase +1 DEX)")
+	check(Attributes.move_points(fast) == ((2 + (7 + 8) / 4) * 3 + 1) / 2, "Bewegung = (2 + (END+DEX)/4) x 1,5 (Hase +1 DEX)")
 	check(Attributes.carry_limit(fast) == 4 + 3 + 7, "Tragen = 4 + STR + END")
 	var cheat := Attributes.normalize_char({"species": "baer", "attrs": {"str": 10, "end": 10, "per": 3, "dex": 3, "cha": 3, "int": 3, "wil": 3}})
 	check(Attributes.validate_creation(cheat) != "", "Zu hohe Startwerte abgelehnt")
@@ -649,6 +653,7 @@ func test_player_trade() -> void:
 	var id: String = s.offers[0]["id"]
 	var accept := {"type": GameRules.TYPE_ACCEPT, "player": 0, "round": s.round_number, "offer": id}
 	check(GameRules.validate(s, m, accept) != "", "Nur der Empfaenger kann annehmen")
+	s.explored[s.players[1]["id"]] = {"4,4": 1}  # B kennt nur das eigene Feld
 	check(not s.is_explored(1, Vector2i(0, 0)), "B kennt A's Gegend noch nicht")
 	check(Trade.new_cells(s, 0, 1, Trade.MAP_NEAR) > 0, "Karte bringt B neue Felder")
 	GameRules.apply(s, GameRules.make_end_turn(s))  # B ist dran
@@ -696,6 +701,7 @@ func test_tile_info() -> void:
 ", 0))
 	check(text.contains("Apfelbaum: 3/3") and text.contains("Sammeln: Äste + Obst"), "Info: Baum mit Vorrat und Ertrag")
 	check(TileInfo.describe(s, m, o, Vector2i(4, 4), -1).contains("Erzader: 3/3"), "Info: Erz")
+	s.explored[s.players[0]["id"]] = {"0,0": 1}
 	check(TileInfo.describe(s, m, o, Vector2i(4, 4), 0) == "Unerkundet", "Info: Unerkundetes bleibt verborgen")
 	check(TileInfo.describe(s, m, o, Vector2i(0, 0), -1).contains("Lager von A"), "Info: Lager")
 	s.resources["1,1,L"] = {"amount": 1, "since": 1, "gone": false}
@@ -804,8 +810,9 @@ func test_routes() -> void:
 	var plan := GameRules.plan_route(s, m, 0, target)
 	check(not plan.is_empty(), "Weg ueber mehrere Runden gefunden")
 	check(plan["cost"] == plan["path"].size(), "Wiese: 1 Schritt je Feld")
-	check(plan["turns"] == ceili(plan["cost"] / 4.0), "Rundenzahl = Kosten / 4 (%d)" % plan["turns"])
-	check(plan["segments"][0].size() == 4, "Erster Zug: 4 Felder")
+	var full := GameRules.STEPS_PER_TURN
+	check(plan["turns"] == ceili(plan["cost"] / float(full)), "Rundenzahl = Kosten / %d (%d)" % [full, plan["turns"]])
+	check(plan["segments"][0].size() == full, "Erster Zug: %d Felder" % full)
 	var n := 0
 	for seg in plan["segments"]:
 		n += seg.size()
@@ -829,9 +836,9 @@ func test_routes() -> void:
 		check(p2["cost"] == plan["cost"] - 1 + river_cost, "Flussfeld kostet %d" % river_cost)
 		var seg_ok := true
 		for seg in p2["segments"]:
-			if m2.path_cost(seg, GameRules.cost_func(s, m2)) > 4:
+			if m2.path_cost(seg, GameRules.cost_func(s, m2)) > GameRules.STEPS_PER_TURN:
 				seg_ok = false
-		check(seg_ok, "Kein Segment ueber 4 Schritte")
+		check(seg_ok, "Kein Segment ueber %d Schritte" % GameRules.STEPS_PER_TURN)
 	# Unerreichbar: Wand aus tiefem Wasser
 	var wall := {}
 	for y in 3:
@@ -896,9 +903,63 @@ func test_exploration() -> void:
 	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], 0, "t")
 	var sight := s.sight_range(0)
 	var r := GameRules.explore_range(s, 0)
-	check(r == maxi(1, sight / 2) and r <= sight, "Erkundungsweite = halbe Sichtweite (%d von %d)" % [r, sight])
+	check(r == sight, "Erkundungsweite = Sichtweite (%d)" % sight)
 	check(GameRules.is_explored(s, 0, Vector2i(0, 1)), "Startfeld ist erkundet (Nebel)")
 	check(GameRules.in_explore_range(s, 0, Vector2i(0, 1) + Vector2i(r, 0)) and not GameRules.in_explore_range(s, 0, Vector2i(0, 1) + Vector2i(r + 1, 0)), "Erkundungsweite um die Figur")
+
+
+func test_sight_heights() -> void:
+	# Huegel auf (3,1) verdeckt die Ebene dahinter, den Berg (5,1) nicht.
+	var m := long_map({Vector2i(3, 1): Terrain.HILLS, Vector2i(5, 1): Terrain.MOUNTAIN})
+	var from := Vector2i(0, 1)
+	check(Sight.line(from, Vector2i(4, 1)) == [from, Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1)], "Linie entlang der Reihe")
+	check(Sight.can_see(m, from, Vector2i(3, 1), 6), "Huegel selbst sichtbar")
+	check(not Sight.can_see(m, from, Vector2i(4, 1), 6), "Ebene hinter dem Huegel verdeckt")
+	check(Sight.can_see(m, from, Vector2i(5, 1), 6), "Berg hinter dem Huegel sichtbar")
+	check(not Sight.can_see(m, from, Vector2i(7, 1), 6), "Hinter dem Berg verdeckt")
+	# Vom Huegel aus weiter (+1), aber nur auf Tieferes
+	var hm := long_map({Vector2i(0, 1): Terrain.HILLS})
+	check(Sight.can_see(hm, from, Vector2i(7, 1), 6) and not Sight.can_see(hm, from, Vector2i(8, 1), 6), "Vom Huegel 1 Feld weiter")
+	var bm := long_map({Vector2i(0, 1): Terrain.MOUNTAIN})
+	check(Sight.can_see(bm, from, Vector2i(8, 1), 6) and not Sight.can_see(bm, from, Vector2i(9, 1), 6), "Vom Berg 2 Felder weiter")
+	# Wald verdeckt (Baeume), auf dem Huegel schaut man drueber
+	var wm := long_map({Vector2i(2, 1): Terrain.FOREST})
+	check(not Sight.can_see(wm, from, Vector2i(4, 1), 6), "Wald verdeckt die Ebene dahinter")
+	wm = long_map({Vector2i(2, 1): Terrain.FOREST, Vector2i(0, 1): Terrain.HILLS})
+	check(Sight.can_see(wm, from, Vector2i(4, 1), 6), "Vom Huegel ueber den Wald")
+	# Aufdecken im Spiel nutzt die Hoehen
+	var s := GameState.new_game(["A", "B"], [from, Vector2i(11, 0)], 0, "t", {}, [], m)
+	check(s.is_explored(0, Vector2i(3, 1)) and not s.is_explored(0, Vector2i(4, 1)), "Aufdecken: hinter dem Huegel bleibt Nebel")
+	check(s.duplicate_state().map == m, "Kopie behaelt die Karte")
+	# Sicht doppelt, Bewegung x1,5
+	var c := Attributes.normalize_char({})
+	check(Attributes.sight_range(c) == 2 * Attributes.effect(c, "sight"), "Sicht = 2 x Attributwert")
+
+
+func test_fog_routes() -> void:
+	var m := long_map({Vector2i(6, 1): Terrain.OCEAN})
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], 0, "t")
+	s.explored[s.players[0]["id"]] = {"0,1": 1, "1,1": 1, "2,1": 1, "1,0": 1, "0,0": 1}
+	var target := Vector2i(10, 1)
+	var plan := GameRules.plan_route(s, m, 0, target)
+	var straight := Sight.line(Vector2i(0, 1), target).slice(1)
+	check(not plan.is_empty() and plan["path"] == straight, "Ins Unerkundete: gerade Linie")
+	check(not plan["blocked"], "Vorschau kennt das Wasser im Nebel nicht")
+	var r := GameRules.make_route_moves(s, m, target)
+	var mv: Dictionary = r["moves"][-1]
+	check(mv["type"] == GameRules.TYPE_MOVE and mv["path"][-1] == [5, 1], "Laeuft bis vor das Wasser")
+	check(r["moves"].size() == 1, "Kein Ziel gemerkt, wenn der Weg versperrt ist")
+	# Mit gemerktem Ziel: wird beim Hindernis geloescht
+	GameRules.apply(s, GameRules.make_set_goal(s, target))
+	var r2 := GameRules.make_route_moves(s, m, target)
+	check(r2["moves"][0]["type"] == GameRules.TYPE_SET_GOAL and r2["moves"][0]["cell"] == null, "Ziel wird aufgegeben")
+	# Erkundetes Ziel: kluger Weg um das Wasser herum
+	s.explored[s.players[0]["id"]] = {}
+	for x in 12:
+		for y in 3:
+			s.explored[s.players[0]["id"]]["%d,%d" % [x, y]] = 1
+	var known := GameRules.plan_route(s, m, 0, target)
+	check(not known.is_empty() and not known["path"].has(Vector2i(6, 1)), "Erkundet: Weg um das Wasser")
 
 
 func test_resource_pips() -> void:
@@ -910,10 +971,16 @@ func test_resource_pips() -> void:
 	var i1 := GameRules.resource_info(s, 0, near_tree, tk)
 	check(i1["known"] and i1["filled"] == 1 and i1["max"] == ResourceConfig.stock(tk), "In Erkundungsweite: aktueller Bestand (1 von 3)")
 	check(GameRules.resource_info(s, 0, far_tree, tk).is_empty(), "Nie erkundet: nichts")
-	# Weglaufen: Baum bleibt bekannt, aber nur mit Hoechstmenge
-	s.players[0]["pos"] = Vector2i(6, 1)
+	# Weglaufen: Baum bleibt bekannt, mit dem zuletzt gesehenen Stand
+	# (beim Aufdecken war er noch unberuehrt = voll)
+	s.players[0]["pos"] = Vector2i(9, 1)
 	var i2 := GameRules.resource_info(s, 0, near_tree, tk)
-	check(not i2.is_empty() and not i2["known"] and i2["max"] == 3, "Erkundet, ausser Reichweite: graue Pips mit Maximum")
+	check(not i2.is_empty() and not i2["known"] and i2["max"] == 3 and i2["filled"] == 3, "Ausser Sicht: zuletzt gesehen (voll)")
+	s.reveal(0, Vector2i(0, 1))  # wieder hingeschaut: Bestand 1 gemerkt
+	s.resources[near_tree] = {"amount": 0, "since": 1, "gone": false}  # danach leer gesammelt
+	var i3 := GameRules.resource_info(s, 0, near_tree, tk)
+	check(not i3["known"] and i3["filled"] == 1, "Ausser Sicht: letzter Stand 1, nicht der aktuelle")
+	s.resources[near_tree] = {"amount": 1, "since": 1, "gone": false}
 	check(GameRules.resource_info(s, 1, near_tree, tk).is_empty(), "Anderer Spieler kennt den Baum nicht")
 	var water := WorldObjects.make_id(Vector2i(0, 0), WorldObjects.SLOT_WATER)
 	check(GameRules.resource_info(s, 0, water, Terrain.LAKE).is_empty(), "Fischgrund ausser Reichweite: nichts")
@@ -957,7 +1024,9 @@ func test_actions_and_collect_item() -> void:
 	check(not _entry(g, "walk")["enabled"] and _entry(g, "walk")["reason"] == "Keine Schritte mehr", "Hinlaufen ohne Schritte ausgegraut")
 	var other := GameRules.actions_at(s, m, o, 1, Vector2i(1, 0))
 	check(not _entry(other, "fell")["enabled"] and _entry(other, "fell")["reason"].contains("dran"), "Nicht am Zug: ausgegraut")
-	var far := GameRules.actions_at(new_state(), m, o, 0, Vector2i(5, 4))
+	var fs := new_state()
+	fs.players[0]["steps_left"] = 1
+	var far := GameRules.actions_at(fs, m, o, 0, Vector2i(5, 4))
 	check(_entry(far, "walk")["text"].contains("Runden"), "Fernes Feld: Hinlaufen mit Rundenzahl")
 	# Jahreszeit: im Winter nichts zu sammeln ausser Aesten, Obst nur im Sommer
 	var winter := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", {"season_length": 1})
@@ -993,7 +1062,7 @@ func test_actions_and_collect_item() -> void:
 	var inv: Dictionary = s2.players[0]["inv"]
 	check(inv[ResourceConfig.OBST] == 1 and inv[ResourceConfig.AESTE] == 0, "Sammeln ▸ Obst: genau 1 Obst")
 	check(s2.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Bestand -1")
-	check(s2.players[0]["steps_left"] == 2, "1 Schritt Laufen + 1 Schritt Sammeln")
+	check(s2.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 2, "1 Schritt Laufen + 1 Schritt Sammeln")
 	# Sorte ausserhalb der Saison abgelehnt
 	var bad := {"type": GameRules.TYPE_HARVEST, "player": 0, "round": winter.round_number, "action": ResourceConfig.ACT_COLLECT,
 		"target": "1,0,L", "kind": ResourceConfig.KIND_TREE_APPLE, "item": ResourceConfig.OBST}

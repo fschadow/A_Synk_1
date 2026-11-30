@@ -64,6 +64,7 @@ func _start() -> void:
 	var loaded := load_game() if autosave else null
 	if loaded:
 		state = loaded
+		state.map = map
 	else:
 		new_game()
 		return
@@ -78,7 +79,7 @@ func new_game(names: Array = player_names) -> void:
 	_setup_map(settings)
 	var chars: Array = Net.player_chars() if Net.is_active() else []
 	state = GameState.new_game(names, pick_start_cells(names.size()), GameRules.STEPS_PER_TURN,
-		scene_file_path_or_name(), settings, chars)
+		scene_file_path_or_name(), settings, chars, map)
 	_register_villages(state)
 	_save()
 	_over_emitted = false
@@ -157,6 +158,7 @@ func load_state(s: GameState) -> void:
 	if state == null or state.settings != s.settings:
 		_setup_map(s.settings)
 	state = s
+	state.map = map
 	if state.villages.is_empty():
 		_register_villages(state)
 	_save()

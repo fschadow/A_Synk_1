@@ -39,7 +39,7 @@ func _ready() -> void:
 	if not session.map.is_walkable(target):
 		target = s.players[0]["pos"] + Vector2i(0, 2)
 	check(session.request_move_to(target), "Spieler 1 bewegt sich nach %s" % target)
-	check(s.players[0]["steps_left"] == 2, "Spieler 1 hat noch 2 Schritte")
+	check(s.players[0]["steps_left"] == s.move_points(0) - 2, "Spieler 1 hat noch %d Schritte" % (s.move_points(0) - 2))
 	check(not session.submit({"type": "end_turn", "player": 1, "round": 1}), "Spieler 2 darf nicht beenden")
 
 	await get_tree().create_timer(1.0).timeout
@@ -192,7 +192,11 @@ func _ready() -> void:
 	check(me["pos"] != pos_before, "Zweiter Tipp: erstes Stueck gelaufen")
 	await get_tree().create_timer(1.5).timeout
 	# Naechste Runde: HUD bietet "Loslaufen" an
+	# (Der Zug kann schon automatisch beendet sein, wenn die Schritte aufgebraucht sind.)
 	var goal_player := s.current_player
+	for i in s.players.size():
+		if s.players[i].get("goal") == far:
+			goal_player = i
 	while s.current_player != goal_player or s.players[goal_player]["steps_left"] == 0:
 		session.request_end_turn()
 	hud._overlay.visible = false
@@ -220,7 +224,9 @@ func _ready() -> void:
 	cam.zoom = Vector2(0.1, 0.1)
 	hud.focus_requested.emit()
 	await get_tree().create_timer(0.6).timeout
-	check(cam.position.distance_to(a1.global_position) < 1.0, "Zur Figur: Kamera steht auf Figur 1")
+	var cur_fig: Node2D = a1 if s.current_player == 0 else a2
+	# Am Kartenrand haelt die Kamera-Begrenzung sie etwas vor der Figur an.
+	check(cam.position.distance_to(cur_fig.global_position) < 300.0, "Zur Figur: Kamera steht bei der Figur am Zug")
 	check(cam.zoom.is_equal_approx(start_zoom), "Zur Figur: Zoom ist zurueckgesetzt")
 
 	# --- Aktionsleiste: Umschalten haengt nicht ---
