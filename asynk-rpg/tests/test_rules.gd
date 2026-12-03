@@ -9,6 +9,7 @@ var _checks := 0
 
 func _init() -> void:
 	test_pathfinding()
+	test_teams()
 	test_move_and_turn_order()
 	test_invalid_moves()
 	test_serialization_and_replay()
@@ -60,6 +61,72 @@ func small_map() -> HexMap:
 			if Vector2i(x, y) != Vector2i(2, 2):
 				cells.append(Vector2i(x, y))
 	return HexMap.from_cells(cells)
+
+
+func test_teams() -> void:
+	var m := small_map()
+	var s := GameState.new_game(["A", "B", "C"], [Vector2i(0, 0), Vector2i(1, 1), Vector2i(3, 3)], GameRules.STEPS_PER_TURN, "test")
+	# A laedt C ein, C nimmt in seinem Zug an.
+	var inv := GameRules.make_team_invite(s, 2)
+	check(GameRules.validate(s, m, inv) == "", "Einladen geht")
+	GameRules.apply(s, inv)
+	check(GameRules.validate(s, m, inv) != "", "Doppelt einladen nicht")
+	for i in 2:
+		GameRules.apply(s, GameRules.make_end_turn(s))
+	check(s.turn_player == 2, "C ist dran")
+	var ans := GameRules.make_team_answer(s, 0, true)
+	check(GameRules.validate(s, m, ans) == "", "Annehmen geht")
+	GameRules.apply(s, ans)
+	check(s.team_of(0) == "A" and s.team_of(2) == "A", "A und C bilden Team A")
+	check(s.team_invites.is_empty(), "Einladung erledigt")
+	check(not s.is_active(0), "A ist mitten in Cs Zug fertig (kein Doppelzug)")
+	GameRules.apply(s, GameRules.make_end_turn(s))
+	# Neue Runde: Team A (A und C) zieht gemeinsam, dann B.
+	check(s.round_number == 2 and s.turn_player == 0, "Runde 2 beginnt mit Team A")
+	check(s.is_active(0) and s.is_active(2) and not s.is_active(1), "A und C gleichzeitig dran, B nicht")
+	check(s.players[2]["steps_left"] > 0 and s.players[2]["actions_left"] > 0, "C hat Schritte und Aktionen")
+	# C zieht, obwohl A der Zughalter ist.
+	var c_move := {"type": GameRules.TYPE_MOVE, "player": 2, "round": 2, "path": [[3, 2]]}
+	check(GameRules.validate(s, m, c_move) == "", "C darf im Team-Zug laufen: " + GameRules.validate(s, m, c_move))
+	GameRules.apply(s, c_move)
+	check(s.players[2]["pos"] == Vector2i(3, 2) and s.turn_player == 0, "C ist gelaufen, A bleibt Zughalter")
+	check(s.current_player == 0, "Ohne actor ist der Zughalter der aktuelle Spieler")
+	# Teammitglieder duerfen aufs selbe Feld, Fremde nicht.
+	s.players[2]["pos"] = Vector2i(1, 0)
+	check(not s.occupied_cells(0).has(Vector2i(1, 0)), "Teammitglied blockiert kein Feld")
+	check(s.occupied_cells(0).has(Vector2i(1, 1)), "Gegner blockiert sein Feld")
+	# Geteilte Sicht
+	s.explored[s.players[2]["id"]]["9,9"] = 1
+	check(s.is_explored(0, Vector2i(9, 9)) and not s.is_explored(1, Vector2i(9, 9)), "Team teilt die Sicht")
+	# A beendet, Team noch nicht fertig; C beendet -> B ist dran.
+	GameRules.apply(s, GameRules.make_end_turn_for(s, 0))
+	check(s.turn_player == 0 and s.is_active(2) and not s.is_active(0), "A fertig, C noch dran")
+	GameRules.apply(s, GameRules.make_end_turn_for(s, 2))
+	check(s.turn_player == 1 and s.is_active(1), "Dann ist B dran")
+	GameRules.apply(s, GameRules.make_end_turn(s))
+	check(s.round_number == 3 and s.turn_player == 0, "Runde 3, wieder Team A")
+	# Spielstand mit Team ueberlebt JSON
+	var r := GameState.from_json(s.to_json())
+	check(r.team_of(2) == "A" and r.is_active(2), "Team und Zugstatus im Spielstand")
+	# Verlassen beendet den eigenen Zug und loest das Zweier-Team auf.
+	s.actor = 2
+	var leave := GameRules.make_team_leave(s)
+	s.actor = -1
+	check(GameRules.validate(s, m, leave) == "", "Verlassen geht")
+	GameRules.apply(s, leave)
+	check(s.team_of(0) == "" and s.team_of(2) == "", "Team aufgeloest")
+	check(s.is_active(0) and not s.is_active(2), "A zieht allein weiter")
+	# Gemeinsamer Sieg: Punkte zaehlen fuers Team
+	var w := GameState.new_game(["A", "B", "C"], [Vector2i(0, 0), Vector2i(1, 1), Vector2i(3, 3)], GameRules.STEPS_PER_TURN, "test")
+	w.settings["win"] = {"type": "points", "rounds": 1}
+	w.players[0]["team"] = "A"
+	w.players[2]["team"] = "A"
+	w.players[1]["inv"][ResourceConfig.HOLZ] = 5
+	w.players[0]["inv"][ResourceConfig.HOLZ] = 3
+	w.players[2]["inv"][ResourceConfig.HOLZ] = 3
+	w.round_number = 2
+	var res := GameRules.check_winner(w)
+	check(res["over"] and res["winner"] == 0 and res["reason"].contains("Team A"), "Team gewinnt mit 6 gegen 5: " + str(res))
 
 
 func new_state() -> GameState:

@@ -24,6 +24,7 @@ var weather_view: WeatherView
 var _store_dialog: StoreDialog
 var _sheet: CharacterSheet
 var _trade: TradeDialog
+var _team: TeamDialog
 var tile_info: TileInfoPanel
 var _hover_cell := Vector2i(-99999, -99999)
 
@@ -53,6 +54,10 @@ func _ready() -> void:
 	_trade.name = "TradeDialog"
 	$CanvasLayer.add_child(_trade)
 	Hud.trade_requested.connect(func(): _trade.open())
+	_team = TeamDialog.new()
+	_team.name = "TeamDialog"
+	$CanvasLayer.add_child(_team)
+	Hud.team_requested.connect(func(): _team.open())
 	tile_info = TileInfoPanel.new()
 	tile_info.name = "TileInfo"
 	$CanvasLayer.add_child(tile_info)
@@ -97,7 +102,7 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible \
-			or _sheet.visible or _trade.visible:
+			or _sheet.visible or _trade.visible or _team.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()

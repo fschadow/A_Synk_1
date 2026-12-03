@@ -22,7 +22,7 @@ func attach(s: GameSession) -> void:
 	_session = s
 	s.turn_started.connect(_on_turn_started)
 	Net.lobby_changed.connect(_reevaluate)
-	_on_turn_started(s.state.current_player, s.state)
+	_on_turn_started(s.state.turn_player, s.state)
 
 
 func detach() -> void:
@@ -52,7 +52,7 @@ func _reevaluate() -> void:
 	var paused := Net.is_paused(state)
 	# Abstimmung: Mehrheit fuer KI (auch wenn Waehler inzwischen weg sind).
 	if paused and Net.vote_result(state) == "ai":
-		Net.set_ai(state.current_player, true)
+		Net.set_ai(Net.waiting_player(state), true)
 		return
 	if paused != _paused:
 		_paused = paused
@@ -61,7 +61,7 @@ func _reevaluate() -> void:
 			if not paused and left <= 0.0:
 				left = Net.turn_time()
 			Net.set_clock(left, not paused)
-	if not paused and Net.is_ai(state.current_player) and _ai_token != _turn_token:
+	if not paused and _next_ai(state) >= 0 and _ai_token != _turn_token:
 		_run_ai()
 
 
@@ -71,7 +71,8 @@ func _process(_delta: float) -> void:
 	if Net.time_left() <= 0.0:
 		# Zeit abgelaufen: Zug fuer den Spieler beenden, der dran ist.
 		Net.set_clock(0.0, false)
-		_session.try_submit(GameRules.make_end_turn(_session.state))
+		for i in _session.state.active_players():
+			_session.try_submit(GameRules.make_end_turn_for(_session.state, i))
 
 
 func _run_ai() -> void:
@@ -86,23 +87,36 @@ func _run_ai() -> void:
 		if not _ai_still_on(token):
 			break
 		var state := _session.state
+		var ai := _next_ai(state)
+		# Die KI handelt fuer "ihren" Spieler (im Team-Zug evtl. nicht der Zughalter).
+		state.actor = ai
 		var moves := SimpleAI.next_moves(state, _session.map, _session.objects)
+		_session.update_actor()
 		var ok := not moves.is_empty()
 		for m in moves:
 			if _session.try_submit(m) != "":
 				ok = false
 				break
 		if not ok:
-			_ai_token = -1
-			_session.try_submit(GameRules.make_end_turn(state))
-			return
+			_session.try_submit(GameRules.make_end_turn_for(state, ai))
+			if _next_ai(state) < 0 or token != _turn_token:
+				_ai_token = -1
+				return
 	if _ai_token == token:
 		_ai_token = -1
 
 
 func _ai_still_on(token: int) -> bool:
-	return _session != null and token == _turn_token and Net.is_ai(_session.state.current_player) \
+	return _session != null and token == _turn_token and _next_ai(_session.state) >= 0 \
 		and not Net.is_paused(_session.state)
+
+
+## Erster Spieler, der gerade ziehen darf und von der KI gespielt wird.
+func _next_ai(state: GameState) -> int:
+	for i in state.active_players():
+		if Net.is_ai(i):
+			return i
+	return -1
 
 
 func _any_unit_moving() -> bool:

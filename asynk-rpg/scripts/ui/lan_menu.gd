@@ -465,6 +465,16 @@ func _player_row(i: int, p: Dictionary) -> Control:
 	var l := MenuStyle.label(row, "%d. %s%s" % [i + 1, p["name"], "  (%s)" % ", ".join(tags) if not tags.is_empty() else ""], 20)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var idx := i
+	# Team (nur bei neuen Spielen; mehrere Spieler)
+	if not Net.is_resume() and Net.players().size() > 1:
+		var team := OptionButton.new()
+		for t in Net.LOBBY_TEAMS:
+			team.add_item("Kein Team" if t == "" else "Team %s" % t)
+		team.select(maxi(0, Net.LOBBY_TEAMS.find(str(p.get("team", "")))))
+		team.disabled = not (mine or Net.is_authority())
+		team.add_theme_font_size_override("font_size", 16)
+		team.item_selected.connect(func(k): Net.set_team(idx, Net.LOBBY_TEAMS[k]))
+		row.add_child(team)
 	# Bereit-Haken: eigene Spieler an einem Geraet, das nicht der Host ist.
 	if Net.is_client() and mine and not Net.lobby.get("running", false):
 		var ready := CheckBox.new()

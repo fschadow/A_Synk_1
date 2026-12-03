@@ -13,6 +13,8 @@ signal focus_requested
 signal sheet_requested
 ## "Handel" gedrueckt: Handel mit Spielern oeffnen.
 signal trade_requested
+## "Team" gedrueckt: Team-Fenster oeffnen.
+signal team_requested
 ## Schalter "Erkundungsweite" (Ring um die Figur) umgelegt.
 signal ring_toggled(on: bool)
 ## Zug automatisch beenden, wenn alle Schritte verbraucht sind (an/aus).
@@ -39,6 +41,7 @@ var _last_season := -2
 var _weather_label: Label
 var _last_weather := "-"
 var _trade_button: Button
+var _team_button: Button
 var _goal_box: HBoxContainer
 var _goal_go: Button
 var _end_overlay: ColorRect
@@ -130,6 +133,11 @@ func _build() -> void:
 	_trade_button.pressed.connect(func(): trade_requested.emit())
 	_trade_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(_trade_button))
+	_team_button = Button.new()
+	_team_button.text = "Team"
+	_team_button.pressed.connect(func(): team_requested.emit())
+	_team_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(_team_button))
 	var sheet := Button.new()
 	sheet.text = "Charakter"
 	sheet.pressed.connect(func(): sheet_requested.emit())
@@ -259,18 +267,34 @@ func _process(_delta: float) -> void:
 func _refresh(state: GameState) -> void:
 	var me := state.current()
 	var who: String = me["name"]
+	var group := state.group(state.turn_player)
+	if group.size() > 1:
+		var names := []
+		for i in group:
+			names.append(state.players[i]["name"] + (" ✓" if state.players[i].get("done", false) else ""))
+		who = "Team %s (%s)" % [state.team_of(state.turn_player), ", ".join(names)]
 	if Net.is_active():
-		if Net.is_networked() and Net.controls(state.current_player):
+		if group.size() > 1:
+			pass
+		elif Net.is_networked() and Net.controls(state.current_player):
 			who += " (du)"
 		elif Net.is_ai(state.current_player):
 			who += " (KI)"
-		var next := (state.current_player + 1) % state.players.size()
+		var next := state.turn_player
+		for step in range(1, state.players.size() + 1):
+			var c := (state.turn_player + step) % state.players.size()
+			if state.group(c).min() == c:
+				next = c
+				break
 		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte · %d Aktionen · danach: %s" % [
 			state.round_number, who, me["steps_left"], me["actions_left"], state.players[next]["name"]]
 	else:
 		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte · %d Aktionen" % [
 			state.round_number, who, me["steps_left"], me["actions_left"]]
-	_end_button.disabled = not Net.controls(state.current_player) or Net.is_paused(state)
+	_end_button.disabled = not Net.controls(state.current_player) or not state.is_active(state.current_player) or Net.is_paused(state)
+	var invites := TeamDialog.invites_for(state, Net.viewer(state)).size()
+	_team_button.text = "Team (%d neu)" % invites if invites > 0 else "Team"
+	_team_button.visible = state.players.size() > 1
 	var offers := Trade.open_to(state, state.current_player).size()
 	_trade_button.text = "Handel (%d neu)" % offers if offers > 0 else "Handel"
 	_trade_button.visible = state.players.size() > 1
@@ -309,7 +333,7 @@ func _on_game_over(result: Dictionary) -> void:
 	elif result["lost"]:
 		title = "Leider verloren"
 	elif result["winner"] >= 0:
-		title = "%s gewinnt!" % _session.state.players[result["winner"]]["name"]
+		title = "%s gewinnt!" % GameRules.winner_label(_session.state, result["winner"])
 	_end_label.text = "%s
 %s" % [title, result["reason"]]
 	_overlay.visible = false

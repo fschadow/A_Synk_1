@@ -13,4 +13,4 @@ Godot-Projekt: `asynk-rpg/`. `godot` = `G:\A_Synk_1\godot-console.cmd`. Skills: 
 ## Tests (Ausgabe mit `| tail -30` kuerzen)
 - `godot --headless --path asynk-rpg -s res://tests/test_rules.gd`
 - `godot --headless --path asynk-rpg res://tests/test_hotseat.tscn` (ebenso test_menu)
-- LAN: `asynk-rpg/tests/run_lan_test.sh`, `run_lan_resume_test.sh`
+- LAN: `asynk-rpg/tests/run_lan_test.sh`, `run_lan_resume_test.sh`, `run_lan_team_test.sh`

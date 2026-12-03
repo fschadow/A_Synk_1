@@ -16,14 +16,28 @@ var map_id: String = ""
 var settings: Dictionary = {}
 ## Laufende Runde, beginnt bei 1. Eine Runde ist vorbei, wenn alle einmal dran waren.
 var round_number: int = 1
-## Index in players, wer gerade am Zug ist.
-var current_player: int = 0
+## Index in players, wer den Zug hat (bei Teams: der Spieler, mit dem der
+## Team-Zug begonnen hat; alle Teammitglieder ziehen dann gleichzeitig).
+var turn_player: int = 0
+## Wer gerade handelt (nicht gespeichert): -1 = turn_player. Wird von
+## GameRules.validate/apply und pro Geraet von GameSession gesetzt, damit
+## Teammitglieder ihren Teil des Team-Zugs machen koennen.
+var actor: int = -1
+## Handelnder Spieler (siehe actor). Setzen legt den Zughalter fest.
+var current_player: int:
+	get:
+		return actor if actor >= 0 and actor < players.size() else turn_player
+	set(value):
+		turn_player = value
+		actor = -1
 ## Jeder Spieler: {"id": String, "name": String, "pos": Vector2i, "steps_left": int,
 ##                 "inv": {item: int}, "quests": [id], "char": Charakter (Attributes),
 ##                 "companion": {"species", "village"} oder {},
 ##                 "camp": Vector2i (Lager, am Startfeld), "store": {item: int} (Lagerbestand),
 ##                 "goal": Vector2i oder null (Ziel ueber mehrere Runden, siehe GameRules.plan_route)}
 var players: Array[Dictionary] = []
+## Offene Team-Einladungen: [[von, an], ...]
+var team_invites: Array = []
 ## Alle bisher ausgefuehrten Zuege, in Reihenfolge (siehe GameRules fuer das Format).
 var history: Array[Dictionary] = []
 ## Nur Objekte, die schon angefasst wurden (alle anderen haben vollen Vorrat):
@@ -89,6 +103,8 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
 		"goal": null,
+		"team": "",
+		"done": false,
 	}
 
 
@@ -120,11 +136,20 @@ func reveal_area(i: int, center: Vector2i, radius: int) -> void:
 
 ## Felder, die der Spieler gerade sieht (fuer Anzeige und Rohstoff-Stand).
 func visible_now(i: int) -> Dictionary:
-	return Sight.visible_set(map, players[i]["pos"], sight_range(i))
+	var vis := Sight.visible_set(map, players[i]["pos"], sight_range(i))
+	for j in group(i):
+		if j != i:
+			vis.merge(Sight.visible_set(map, players[j]["pos"], sight_range(j)))
+	return vis
 
 
+## Teams teilen die Sicht: erkundet, wenn ein Teammitglied es erkundet hat.
 func is_explored(i: int, cell: Vector2i) -> bool:
-	return explored.get(players[i]["id"], {}).has("%d,%d" % [cell.x, cell.y])
+	var key := "%d,%d" % [cell.x, cell.y]
+	for j in group(i):
+		if explored.get(players[j]["id"], {}).has(key):
+			return true
+	return false
 
 
 ## Schritte pro Zug (END + DEX).
@@ -171,10 +196,60 @@ func current() -> Dictionary:
 	return players[current_player]
 
 
+# ---------------------------------------------------------------- Teams
+
+## Team eines Spielers ("" = keins).
+func team_of(i: int) -> String:
+	return str(players[i].get("team", ""))
+
+
+func same_team(a: int, b: int) -> bool:
+	return a == b or (team_of(a) != "" and team_of(a) == team_of(b))
+
+
+## Spieler, die zusammen ziehen: das ganze Team bzw. nur der Spieler selbst.
+func group(i: int) -> Array[int]:
+	var out: Array[int] = []
+	if team_of(i) == "":
+		out.append(i)
+		return out
+	for j in players.size():
+		if same_team(i, j):
+			out.append(j)
+	return out
+
+
+## Darf der Spieler gerade handeln? (In der Gruppe am Zug und noch nicht fertig.)
+func is_active(i: int) -> bool:
+	return i >= 0 and i < players.size() and group(turn_player).has(i) and not players[i].get("done", false)
+
+
+## Spieler, die gerade handeln duerfen.
+func active_players() -> Array[int]:
+	var out: Array[int] = []
+	for i in group(turn_player):
+		if not players[i].get("done", false):
+			out.append(i)
+	return out
+
+
+## Freier Team-Name (A, B, C ...), deterministisch.
+func free_team_name() -> String:
+	for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+		var used := false
+		for p in players:
+			if str(p.get("team", "")) == c:
+				used = true
+		if not used:
+			return c
+	return "T%d" % players.size()
+
+
+## Besetzte Felder; Teammitglieder von except_player duerfen aufs selbe Feld.
 func occupied_cells(except_player: int = -1) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	for i in players.size():
-		if i != except_player:
+		if i != except_player and not (except_player >= 0 and same_team(except_player, i)):
 			cells.append(players[i]["pos"])
 	return cells
 
@@ -276,13 +351,16 @@ func to_dict() -> Dictionary:
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
+			"team": str(p.get("team", "")),
+			"done": bool(p.get("done", false)),
 		})
 	return {
 		"version": FORMAT_VERSION,
 		"map_id": map_id,
 		"settings": settings.duplicate(true),
 		"round": round_number,
-		"current_player": current_player,
+		"current_player": turn_player,
+		"team_invites": team_invites.duplicate(true),
 		"players": ps,
 		"history": history.duplicate(true),
 		"resources": resources.duplicate(true),
@@ -306,6 +384,9 @@ static func from_dict(d: Dictionary) -> GameState:
 	s.settings = GameModes.migrate(raw_settings if raw_settings is Dictionary else {})
 	s.round_number = int(d.get("round", 1))
 	s.current_player = int(d.get("current_player", 0))
+	for inv in d.get("team_invites", []):
+		if inv is Array and inv.size() == 2:
+			s.team_invites.append([int(inv[0]), int(inv[1])])
 	for p in d.get("players", []):
 		s.players.append({
 			"id": str(p["id"]),
@@ -323,6 +404,8 @@ static func from_dict(d: Dictionary) -> GameState:
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
+			"team": str(p.get("team", "")),
+			"done": bool(p.get("done", false)),
 		})
 	# Aeltere Staende ohne Aktionen: Spieler am Zug bekommt volle Aktionen.
 	for i in s.players.size():

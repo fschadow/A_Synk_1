@@ -42,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 11
+const PROTOCOL := 12
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -289,8 +289,28 @@ func is_ai(index: int) -> bool:
 func is_paused(state: GameState) -> bool:
 	if not is_networked() or state == null or not lobby.get("running", false):
 		return false
-	var p := player_entry(state.current_player)
-	return not p.is_empty() and not p["connected"] and not p["ai"]
+	return waiting_player(state) >= 0
+
+
+## Erster Spieler, der jetzt ziehen duerfte, aber keine Verbindung hat und
+## nicht von der KI vertreten wird (-1 = keiner).
+func waiting_player(state: GameState) -> int:
+	if state == null:
+		return -1
+	for i in state.active_players():
+		var p := player_entry(i)
+		if not p.is_empty() and not p["connected"] and not p["ai"]:
+			return i
+	return -1
+
+
+## Wer an diesem Geraet gerade handelt: der erste eigene Spieler, der ziehen
+## darf (-1 = keiner, dann gilt der Zughalter).
+func pick_actor(state: GameState) -> int:
+	for i in state.active_players():
+		if controls(i):
+			return i
+	return -1
 
 
 ## Wie viele Spieler steuert dieses Geraet (fuer den Hotseat-Uebergabe-Bildschirm)?
@@ -572,6 +592,31 @@ func player_chars() -> Array:
 	return players().map(func(p): return p.get("char", {}))
 
 
+## Teams aus der Lobby ("" = kein Team; ein Team mit nur einem Spieler zaehlt nicht).
+func player_teams() -> Array:
+	var count := {}
+	for p in players():
+		var t := str(p.get("team", ""))
+		if t != "":
+			count[t] = int(count.get(t, 0)) + 1
+	return players().map(func(p): return str(p.get("team", "")) if int(count.get(str(p.get("team", "")), 0)) > 1 else "")
+
+
+const LOBBY_TEAMS := ["", "A", "B", "C", "D"]
+
+
+## Team in der Lobby waehlen (eigene Spieler; der Host darf alle einteilen).
+func set_team(index: int, team: String) -> void:
+	var p := player_entry(index)
+	if p.is_empty() or lobby["running"] or not LOBBY_TEAMS.has(team):
+		return
+	if is_authority():
+		p["team"] = team
+		_broadcast_lobby()
+	elif is_client() and controls(index):
+		_req_set_team.rpc_id(1, index, team)
+
+
 func remove_player(index: int) -> void:
 	if is_authority():
 		_remove_player_checked(index, 1)
@@ -713,7 +758,7 @@ func vote_weights() -> Dictionary:
 ## Gueltige Stimmen fuer den aktuellen Zug ({} wenn keine Abstimmung laeuft).
 func current_votes(state: GameState) -> Dictionary:
 	var v: Dictionary = lobby.get("vote", {})
-	if state == null or v.is_empty() or int(v.get("player", -1)) != state.current_player or int(v.get("round", -1)) != state.round_number:
+	if state == null or v.is_empty() or int(v.get("player", -1)) != waiting_player(state) or int(v.get("round", -1)) != state.round_number:
 		return {}
 	return v.get("votes", {})
 
@@ -764,12 +809,12 @@ func _set_vote(device: String, choice: String) -> void:
 		return
 	var v: Dictionary = lobby.get("vote", {})
 	if current_votes(state).is_empty():
-		v = {"player": state.current_player, "round": state.round_number, "votes": {}}
+		v = {"player": waiting_player(state), "round": state.round_number, "votes": {}}
 	v["votes"][device] = choice
 	lobby["vote"] = v
 	if vote_result(state) == "ai":
 		lobby.erase("vote")
-		players()[state.current_player]["ai"] = true
+		players()[waiting_player(state)]["ai"] = true
 	_broadcast_lobby()
 
 
@@ -1397,6 +1442,14 @@ func _req_vote(choice: String) -> void:
 	if not is_host() or session == null or not _peer_devices.has(id) or not ["wait", "ai"].has(choice):
 		return
 	_set_vote(str(_peer_devices[id]["device"]), choice)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _req_set_team(index: int, team: String) -> void:
+	if not is_host() or lobby["running"] or not _owned_by(index, multiplayer.get_remote_sender_id()) or not LOBBY_TEAMS.has(team):
+		return
+	players()[index]["team"] = team
+	_broadcast_lobby()
 
 
 @rpc("any_peer", "call_remote", "reliable")

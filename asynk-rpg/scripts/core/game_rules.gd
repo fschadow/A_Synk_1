@@ -61,6 +61,10 @@ const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
+## Teams: einladen, annehmen/ablehnen, verlassen.
+const TYPE_TEAM_INVITE := "team_invite"
+const TYPE_TEAM_ANSWER := "team_answer"
+const TYPE_TEAM_LEAVE := "team_leave"
 ## Auftrag abgeben kostet einen Schritt
 ## Auftrag abgeben kostet eine Aktion (keinen Schritt).
 const QUEST_ACTION_COST := 1
@@ -300,6 +304,128 @@ static func make_end_turn(state: GameState) -> Dictionary:
 	return {"type": TYPE_END_TURN, "player": state.current_player, "round": state.round_number}
 
 
+## Zug beenden fuer einen bestimmten Spieler (Zuguhr, KI im Team).
+static func make_end_turn_for(state: GameState, player: int) -> Dictionary:
+	return {"type": TYPE_END_TURN, "player": player, "round": state.round_number}
+
+
+static func make_team_invite(state: GameState, to: int) -> Dictionary:
+	return {"type": TYPE_TEAM_INVITE, "player": state.current_player, "round": state.round_number, "to": to}
+
+
+static func make_team_answer(state: GameState, from: int, accept: bool) -> Dictionary:
+	return {"type": TYPE_TEAM_ANSWER, "player": state.current_player, "round": state.round_number,
+		"from": from, "accept": accept}
+
+
+static func make_team_leave(state: GameState) -> Dictionary:
+	return {"type": TYPE_TEAM_LEAVE, "player": state.current_player, "round": state.round_number}
+
+
+static func _validate_team(state: GameState, move: Dictionary, player: int) -> String:
+	var n := state.players.size()
+	match move.get("type"):
+		TYPE_TEAM_INVITE:
+			var to := int(move.get("to", -1))
+			if to < 0 or to >= n or to == player:
+				return "Ungültiger Spieler"
+			if state.same_team(player, to):
+				return "Ihr seid schon in einem Team"
+			if state.team_invites.has([player, to]):
+				return "Schon eingeladen"
+			return ""
+		TYPE_TEAM_ANSWER:
+			var from := int(move.get("from", -1))
+			if not state.team_invites.has([from, player]):
+				return "Diese Einladung gibt es nicht (mehr)"
+			return ""
+		TYPE_TEAM_LEAVE:
+			return "" if state.team_of(player) != "" else "Du bist in keinem Team"
+	return "Unbekannter Zugtyp"
+
+
+static func _apply_team(state: GameState, m: Dictionary) -> void:
+	var p: int = m["player"]
+	match m["type"]:
+		TYPE_TEAM_INVITE:
+			state.team_invites.append([p, int(m["to"])])
+		TYPE_TEAM_ANSWER:
+			var from := int(m["from"])
+			state.team_invites.erase([from, p])
+			if not bool(m.get("accept", false)):
+				return
+			var before := state.active_players()
+			_leave_team(state, p)
+			var t := state.team_of(from)
+			if t == "":
+				t = state.free_team_name()
+				state.players[from]["team"] = t
+			state.players[p]["team"] = t
+			# Wer mitten im Zug dazukommt, ist fuer diesen Zug fertig (kein Doppelzug).
+			for i in state.group(state.turn_player):
+				if not before.has(i):
+					state.players[i]["done"] = true
+		TYPE_TEAM_LEAVE:
+			var g := state.group(p)
+			_leave_team(state, p)
+			if p == state.turn_player and g.size() > 1:
+				g.erase(p)
+				state.turn_player = g.min()
+			state.players[p]["done"] = true
+			state.players[p]["steps_left"] = 0
+			state.players[p]["actions_left"] = 0
+			_maybe_advance(state)
+
+
+## Spieler verlaesst sein Team; bleibt nur einer uebrig, loest es sich auf.
+static func _leave_team(state: GameState, p: int) -> void:
+	var t := state.team_of(p)
+	if t == "":
+		return
+	state.players[p]["team"] = ""
+	var rest := []
+	for i in state.players.size():
+		if state.team_of(i) == t:
+			rest.append(i)
+	if rest.size() == 1:
+		state.players[rest[0]]["team"] = ""
+
+
+## Zug eines Spielers beenden; sind alle der Gruppe fertig, ist die naechste dran.
+static func _end_turn(state: GameState, p: int) -> void:
+	var me := state.players[p]
+	me["steps_left"] = 0
+	me["actions_left"] = 0
+	me["done"] = true
+	_maybe_advance(state)
+
+
+## Naechste Gruppe an den Zug bringen, wenn die aktuelle fertig ist. Eine
+## Gruppe (Team) ist an der Stelle ihres ersten Mitglieds dran.
+static func _maybe_advance(state: GameState) -> void:
+	if not state.active_players().is_empty():
+		return
+	var old := state.turn_player
+	var n := state.players.size()
+	var next := old
+	for step in range(1, n + 1):
+		var c := (old + step) % n
+		if state.group(c).min() == c:
+			next = c
+			break
+	if next <= old:
+		var length := int(state.settings.get("season_length", 0))
+		if state.season() >= 0 and Terrain.season_for(state.round_number + 1, length) != state.season():
+			Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
+		state.round_number += 1
+	state.turn_player = next
+	for i in state.group(next):
+		state.players[i]["done"] = false
+		state.refill(i)
+		# Was der Spieler jetzt (neues Wetter, andere Zuege) sieht, merken.
+		state.reveal(i, state.players[i]["pos"])
+
+
 ## Gibt "" zurueck, wenn der Zug erlaubt ist, sonst eine Fehlermeldung.
 ## objects wird nur fuer Abbau-Zuege gebraucht.
 static func validate(state: GameState, map: HexMap, move: Dictionary, objects: WorldObjects = null) -> String:
@@ -312,13 +438,24 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
-	if player != state.current_player:
+	if not state.is_active(player):
 		return "Spieler %d ist nicht am Zug" % (player + 1)
 	if int(move.get("round", -1)) != state.round_number:
 		return "Zug gehoert zu Runde %s, aktuell ist Runde %d" % [move.get("round"), state.round_number]
+	# Waehrend der Pruefung handelt der Spieler des Zugs (wichtig im Team-Zug).
+	var prev := state.actor
+	state.actor = player
+	var err := _validate_typed(state, map, move, objects, player)
+	state.actor = prev
+	return err
+
+
+static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, objects: WorldObjects, player: int) -> String:
 	match move.get("type"):
 		TYPE_END_TURN:
 			return ""
+		TYPE_TEAM_INVITE, TYPE_TEAM_ANSWER, TYPE_TEAM_LEAVE:
+			return _validate_team(state, move, player)
 		TYPE_MOVE:
 			var path: Array = move.get("path", [])
 			if path.is_empty():
@@ -583,7 +720,18 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 ## Fuehrt einen (vorher validierten) Zug auf dem Spielstand aus.
 static func apply(state: GameState, move: Dictionary) -> void:
 	var m := normalize_move(move)
+	var prev := state.actor
+	if m["type"] != TYPE_JOIN:
+		state.actor = int(m["player"])
+	_apply_typed(state, m)
+	state.actor = prev
+	state.history.append(m)
+
+
+static func _apply_typed(state: GameState, m: Dictionary) -> void:
 	match m["type"]:
+		TYPE_TEAM_INVITE, TYPE_TEAM_ANSWER, TYPE_TEAM_LEAVE:
+			_apply_team(state, m)
 		TYPE_MOVE:
 			var me := state.players[m["player"]]
 			me["pos"] = _cell(m["path"][-1])
@@ -654,18 +802,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			state.players.append(GameState.make_player(state.players.size(), m["name"], _cell(m["pos"]), m.get("char", {})))
 			state.reveal(state.players.size() - 1, _cell(m["pos"]))
 		TYPE_END_TURN:
-			state.players[state.current_player]["steps_left"] = 0
-			state.players[state.current_player]["actions_left"] = 0
-			state.current_player = (state.current_player + 1) % state.players.size()
-			if state.current_player == 0:
-				var length := int(state.settings.get("season_length", 0))
-				if state.season() >= 0 and Terrain.season_for(state.round_number + 1, length) != state.season():
-					Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
-				state.round_number += 1
-			state.refill(state.current_player)
-			# Was der Spieler jetzt (neues Wetter, andere Zuege) sieht, merken.
-			state.reveal(state.current_player, state.players[state.current_player]["pos"])
-	state.history.append(m)
+			_end_turn(state, int(m["player"]))
 
 
 ## Die Objektart steckt in der ID nicht drin, deshalb wird sie beim Erzeugen des
@@ -909,10 +1046,10 @@ static func check_winner(state: GameState) -> Dictionary:
 		"ruf":
 			var target := int(win.get("target", 5))
 			var best := _best_player(state, func(p): return GameModes.ruf(p))
-			if GameModes.ruf(state.players[best["index"]]) >= target and not best["tie"]:
+			if int(best["score"]) >= target and not best["tie"]:
 				res["over"] = true
 				res["winner"] = best["index"]
-				res["reason"] = "%s hat %d Ruf erreicht" % [state.players[best["index"]]["name"], target]
+				res["reason"] = "%s hat %d Ruf erreicht" % [winner_label(state, best["index"]), target]
 			elif limit_reached:
 				_finish_ranked(res, state, best, "meisten Ruf")
 		"coop":
@@ -936,18 +1073,37 @@ static func check_winner(state: GameState) -> Dictionary:
 	return res
 
 
+## Bester Spieler bzw. bestes Team (Teams zaehlen gemeinsam: Summe der Mitglieder).
+## index = erstes Mitglied der besten Gruppe, score = deren Wert.
 static func _best_player(state: GameState, score: Callable) -> Dictionary:
-	var best := 0
+	var best := -1
+	var best_score := 0
 	var tie := false
-	for i in range(1, state.players.size()):
-		var a: int = score.call(state.players[i])
-		var b: int = score.call(state.players[best])
-		if a > b:
+	for i in state.players.size():
+		var g := state.group(i)
+		if g.min() != i:
+			continue
+		var a := 0
+		for j in g:
+			a += int(score.call(state.players[j]))
+		if best < 0 or a > best_score:
 			best = i
+			best_score = a
 			tie = false
-		elif a == b:
+		elif a == best_score:
 			tie = true
-	return {"index": best, "tie": tie}
+	return {"index": maxi(0, best), "tie": tie, "score": best_score}
+
+
+## "Name" oder "Team A (Name, Name)".
+static func winner_label(state: GameState, i: int) -> String:
+	var g := state.group(i)
+	if g.size() <= 1:
+		return state.players[i]["name"]
+	var names := []
+	for j in g:
+		names.append(state.players[j]["name"])
+	return "Team %s (%s)" % [state.team_of(i), ", ".join(names)]
 
 
 static func _finish_ranked(res: Dictionary, state: GameState, best: Dictionary, what: String) -> void:
@@ -957,7 +1113,7 @@ static func _finish_ranked(res: Dictionary, state: GameState, best: Dictionary, 
 		res["reason"] = "Rundenlimit erreicht – Gleichstand"
 	else:
 		res["winner"] = best["index"]
-		res["reason"] = "Rundenlimit erreicht – %s hat die %s" % [state.players[best["index"]]["name"], what]
+		res["reason"] = "Rundenlimit erreicht – %s hat die %s" % [winner_label(state, best["index"]), what]
 
 
 ## Erkundet = schon einmal in Sichtweite gewesen (Nebel des Krieges, GameState.explored).
@@ -1177,11 +1333,13 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			for item in move[key]:
 				items[str(item)] = int(move[key][item])
 			m[key] = items
-	for key in ["cost", "amount", "points", "index", "to"]:
+	for key in ["cost", "amount", "points", "index", "to", "from"]:
 		if move.has(key):
 			m[key] = int(move[key])
 	if move.has("regrow"):
 		m["regrow"] = bool(move["regrow"])
+	if move.has("accept"):
+		m["accept"] = bool(move["accept"])
 	if move.has("char") and move["char"] is Dictionary:
 		m["char"] = Attributes.normalize_char(move["char"])
 	if move.has("cost"):

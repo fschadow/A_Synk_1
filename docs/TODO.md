@@ -12,22 +12,22 @@ Stand: 2026-12-03. Quelle: Notizen des Nutzers (WhatsApp, 2026-12-02).
 
 ## Runde 2 (2026-12-03, alles geklärt)
 
-- [ ] Bereit-Haken blockt den Start (alle verbundenen Spieler an anderen Geräten).
-- [ ] Standardkarte (gemalte Karte) komplett entfernen; alte Spielstände darauf: „alte Karte – nicht ladbar“, löschbar.
-- [ ] Host-Übernahme: fällt der Host weg, wird der nächste verbundene Spieler mit PC/Android (Spielerreihenfolge)
+- [x] Bereit-Haken blockt den Start (alle verbundenen Spieler an anderen Geräten).
+- [x] Standardkarte (gemalte Karte) komplett entfernen; alte Spielstände darauf: „alte Karte – nicht ladbar“, löschbar.
+- [x] Host-Übernahme: fällt der Host weg, wird der nächste verbundene Spieler mit PC/Android (Spielerreihenfolge)
   Host; der alte Host kommt als Mitspieler zurück. Weitergespielt wird, bis ein getrennter Spieler dran ist.
-- [ ] Abstimmung, wenn ein getrennter Spieler dran ist: Mehrheit der verbundenen Spieler, Gleichstand = warten;
+- [x] Abstimmung, wenn ein getrennter Spieler dran ist: Mehrheit der verbundenen Spieler, Gleichstand = warten;
   KI spielt, bis er zurück ist.
 - [ ] Danach alles für alle Geräte bauen (Windows, Android, Web).
 
 ## Danach (größer)
 
-6. [ ] **Schritte und Aktionen trennen** (eigenes Budget für Aktionen wie Sammeln/Abgeben statt Schritte).
+6. [x] **Schritte und Aktionen trennen** (eigenes Budget für Aktionen wie Sammeln/Abgeben statt Schritte).
    Entschieden (vorläufig): Aktionen = 1 + (PER+DEX)/5 über das Paar „Sammeln“ (Start 2, max. 5).
-7. [ ] **Teams bilden** – vor dem Start (Lobby) und im laufenden Spiel.
+7. [x] **Teams bilden** – vor dem Start (Lobby) und im laufenden Spiel.
    Entschieden: im Spiel per Anfrage + Annehmen (wie Handel), Verlassen jederzeit.
    Team teilt: gemeinsamen Sieg und Sicht/Nebel (kein gemeinsames Lager).
-8. [ ] **Teammitglieder dürfen auf ein gemeinsames Feld.**
-9. [ ] **Gleichzeitige Bewegungen** – nur innerhalb eines Teams: Team zieht gemeinsam,
+8. [x] **Teammitglieder dürfen auf ein gemeinsames Feld.**
+9. [x] **Gleichzeitige Bewegungen** – nur innerhalb eines Teams: Team zieht gemeinsam,
    Runde des Teams endet, wenn alle „Zug beenden“ gedrückt haben (oder Zeit abläuft).
    Spieler ohne Team ziehen weiter nacheinander.

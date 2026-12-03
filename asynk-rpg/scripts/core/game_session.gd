@@ -44,6 +44,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	map = HexMap.from_cells([])
 	objects = WorldObjects.from_layers(terrain, objects_left, objects_right)
+	Net.lobby_changed.connect(update_actor)
 	# Erst starten, wenn alle Figuren/HUDs ihr _ready hinter sich haben.
 	_start.call_deferred()
 
@@ -64,12 +65,13 @@ func _start() -> void:
 	if loaded:
 		state = loaded
 		state.map = map
+		update_actor()
 	else:
 		new_game()
 		return
 	_over_emitted = false
 	game_started.emit(state)
-	turn_started.emit(state.current_player, state)
+	turn_started.emit(state.turn_player, state)
 	check_game_over()
 
 
@@ -79,11 +81,18 @@ func new_game(names: Array = player_names) -> void:
 	var chars: Array = Net.player_chars() if Net.is_active() else []
 	state = GameState.new_game(names, pick_start_cells(names.size()), GameRules.STEPS_PER_TURN,
 		scene_file_path_or_name(), settings, chars, map)
+	var teams: Array = Net.player_teams() if Net.is_active() else []
+	for i in mini(teams.size(), state.players.size()):
+		state.players[i]["team"] = teams[i]
+	# Ein Team zieht gemeinsam: alle Mitglieder bekommen gleich Schritte/Aktionen.
+	for i in state.group(state.turn_player):
+		state.refill(i)
 	_register_villages(state)
+	update_actor()
 	_save()
 	_over_emitted = false
 	game_started.emit(state)
-	turn_started.emit(state.current_player, state)
+	turn_started.emit(state.turn_player, state)
 	check_game_over()
 
 
@@ -143,12 +152,13 @@ func load_state(s: GameState) -> void:
 		_setup_map(s.settings)
 	state = s
 	state.map = map
+	update_actor()
 	if state.villages.is_empty():
 		_register_villages(state)
 	_save()
 	_over_emitted = false
 	game_started.emit(state)
-	turn_started.emit(state.current_player, state)
+	turn_started.emit(state.turn_player, state)
 	check_game_over()
 
 
@@ -291,6 +301,18 @@ func request_quest(village_id: String) -> bool:
 	return _request([move])
 
 
+func request_team_invite(to: int) -> bool:
+	return _may_act() and _request([GameRules.make_team_invite(state, to)])
+
+
+func request_team_answer(from: int, accept: bool) -> bool:
+	return _may_act() and _request([GameRules.make_team_answer(state, from, accept)])
+
+
+func request_team_leave() -> bool:
+	return _may_act() and _request([GameRules.make_team_leave(state)])
+
+
 func request_end_turn() -> bool:
 	if not _may_act():
 		return false
@@ -308,7 +330,16 @@ func _may_act() -> bool:
 	if not Net.controls(state.current_player):
 		move_rejected.emit("%s ist dran" % who)
 		return false
+	if not state.is_active(state.current_player):
+		move_rejected.emit("Du bist fertig – warte auf dein Team")
+		return false
 	return true
+
+
+## Wer an diesem Geraet handelt (Team-Zug: eigenes Teammitglied).
+func update_actor() -> void:
+	if state:
+		state.actor = Net.pick_actor(state)
 
 
 ## Zuege dieses Geraets: lokal direkt ausfuehren, als LAN-Client erst
@@ -364,11 +395,13 @@ func apply_remote(move: Dictionary) -> void:
 
 
 func _apply(move: Dictionary) -> void:
-	var before_player := state.current_player
+	var before_player := state.turn_player
+	var before_round := state.round_number
 	GameRules.apply(state, move)
+	update_actor()
 	move_applied.emit(state.history[-1], state)
-	if state.current_player != before_player:
-		turn_started.emit(state.current_player, state)
+	if state.turn_player != before_player or state.round_number != before_round:
+		turn_started.emit(state.turn_player, state)
 	check_game_over()
 
 

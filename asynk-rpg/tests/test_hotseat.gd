@@ -296,12 +296,42 @@ func _ready() -> void:
 	hud.auto_end = false
 	hud._overlay.visible = false
 
+	# --- Team am selben Geraet: beide ziehen im selben Team-Zug nacheinander ---
+	while s.turn_player != 0:
+		session.request_end_turn()
+	hud._overlay.visible = false
+	s.players[0]["team"] = "A"
+	s.players[1]["team"] = "A"
+	s.players[1]["done"] = false
+	s.refill(1)
+	session.update_actor()
+	var team_round := s.round_number
+	check(s.is_active(0) and s.is_active(1), "Team A: beide duerfen ziehen")
+	check(s.current_player == 0, "Erst handelt Spieler 1")
+	check(session.request_end_turn(), "Spieler 1 ist fertig")
+	check(s.turn_player == 0 and s.current_player == 1, "Team-Zug laeuft weiter, jetzt handelt Spieler 2")
+	var t_from: Vector2i = s.players[1]["pos"]
+	var t_to := t_from
+	for c in session.map.neighbors(t_from):
+		if GameRules.step_cost(s, session.map, c) == 1 and not s.occupied_cells(1).has(c):
+			t_to = c
+			break
+	check(session.request_move_to(t_to) and s.players[1]["pos"] == t_to, "Spieler 2 laeuft im Team-Zug")
+	check(hud._info.text.contains("Team A"), "HUD zeigt das Team: " + hud._info.text)
+	world._team.open()
+	check(world._team.visible, "Team-Fenster geht auf")
+	world._team.visible = false
+	check(session.request_end_turn(), "Spieler 2 ist fertig")
+	check(s.round_number == team_round + 1 and s.turn_player == 0, "Naechste Runde, Team A wieder dran")
+	await get_tree().create_timer(0.8).timeout
+	hud._overlay.visible = false
+
 	# --- Spielende: Aufbau-Modus, Ruf erreicht -> Endbildschirm, keine Zuege mehr ---
 	s.settings["mode"] = GameModes.AUFBAU
 	s.settings["win"] = {"type": "ruf", "target": 1, "rounds": 0}
 	s.players[0]["quests"] = ["x"]
 	session.check_game_over()
-	check(hud._end_overlay.visible and hud._end_label.text.contains(s.players[0]["name"]), "Endbildschirm: " + hud._end_label.text)
+	check(hud._end_overlay.visible and hud._end_label.text.contains("Team A"), "Endbildschirm: " + hud._end_label.text)
 	check(not session.request_end_turn(), "Nach Spielende keine Zuege")
 
 	print("Hotseat-Test: %s" % ("OK" if _failures == 0 else "%d Fehler" % _failures))
