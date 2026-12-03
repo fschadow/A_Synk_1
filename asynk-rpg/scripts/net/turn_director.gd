@@ -50,6 +50,10 @@ func _reevaluate() -> void:
 		return
 	var state := _session.state
 	var paused := Net.is_paused(state)
+	# Abstimmung: Mehrheit fuer KI (auch wenn Waehler inzwischen weg sind).
+	if paused and Net.vote_result(state) == "ai":
+		Net.set_ai(state.current_player, true)
+		return
 	if paused != _paused:
 		_paused = paused
 		if Net.turn_time() > 0:

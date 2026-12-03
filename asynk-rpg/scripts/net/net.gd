@@ -42,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 10
+const PROTOCOL := 11
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -54,6 +54,8 @@ const CONNECT_TIMEOUT := 8.0
 ## Verbindung im Spiel verloren (z. B. App minimiert): so lange neu versuchen.
 const RECONNECT_INTERVAL := 4.0
 const RECONNECT_GIVE_UP := 180.0
+## So lange wird erst der alte Host versucht, bevor ein anderes Geraet uebernimmt.
+const HOST_GRACE := 7.0
 const TLS_KEY := "user://lan_tls.key"
 const TLS_CERT := "user://lan_tls.crt"
 ## Puffer der WebSocket-Verbindung je Richtung. Ein ganzer Spielstand (mit
@@ -87,6 +89,12 @@ var _clock_left := 0.0
 var _clock_running := false
 var _reconnecting := false
 var _reconnect_until_ms := 0
+var _reconnect_start_ms := 0
+var _reconnect_try := 0
+## Geraet, das den Host uebernimmt, wenn der Host wegfaellt ("" = keins).
+var _successor := ""
+var _old_host_device := ""
+var _orphan_check := 0.0
 
 
 func _ready() -> void:
@@ -362,6 +370,7 @@ func host_game(player_name: String) -> String:
 		return err
 	lobby = _new_lobby(true)
 	_add_player(player_name, device_id, 1, false, saved_char())
+	_register_hostable(device_id, LanDiscovery.local_ipv4())
 	lobby_changed.emit()
 	return ""
 
@@ -406,6 +415,8 @@ func host_saved(save_id: String) -> String:
 	lobby["lan"] = true
 	lobby["running"] = false
 	lobby["resume"] = true
+	lobby["hostable"] = {}
+	_register_hostable(device_id, LanDiscovery.local_ipv4())
 	for p in players():
 		var mine: bool = p["orig"] == device_id or (p["orig"] == "" and not p["ai"])
 		if p["ai"]:
@@ -675,6 +686,93 @@ func not_ready_names() -> Array:
 	return names
 
 
+# ------------------------------------------------ Abstimmung warten / KI
+
+## Ist der Spieler am Zug getrennt, stimmen die verbundenen Spieler ab:
+## Mehrheit "KI" -> KI spielt fuer ihn, bis er zurueck ist; Gleichstand = warten.
+## lobby["vote"] = {"player": int, "round": int, "votes": {device: "wait"|"ai"}}
+func cast_vote(choice: String) -> void:
+	if not ["wait", "ai"].has(choice) or session == null or session.state == null:
+		return
+	if is_authority():
+		_set_vote(device_id, choice)
+	elif is_client():
+		_req_vote.rpc_id(1, choice)
+
+
+## Stimmgewicht je Geraet = Zahl seiner verbundenen (menschlichen) Spieler.
+func vote_weights() -> Dictionary:
+	var w := {}
+	for p in players():
+		if p["connected"] and not p["ai"] and int(p["peer"]) != 0:
+			var d := str(p["device"])
+			w[d] = int(w.get(d, 0)) + 1
+	return w
+
+
+## Gueltige Stimmen fuer den aktuellen Zug ({} wenn keine Abstimmung laeuft).
+func current_votes(state: GameState) -> Dictionary:
+	var v: Dictionary = lobby.get("vote", {})
+	if state == null or v.is_empty() or int(v.get("player", -1)) != state.current_player or int(v.get("round", -1)) != state.round_number:
+		return {}
+	return v.get("votes", {})
+
+
+func my_vote(state: GameState) -> String:
+	return str(current_votes(state).get(device_id, ""))
+
+
+## "ai", "wait" (Mehrheit oder Gleichstand nach allen Stimmen) oder "" (offen).
+func vote_result(state: GameState) -> String:
+	var votes := current_votes(state)
+	var weights := vote_weights()
+	var total := 0
+	var ai := 0
+	var wait := 0
+	for d in weights:
+		total += int(weights[d])
+		match str(votes.get(d, "")):
+			"ai":
+				ai += int(weights[d])
+			"wait":
+				wait += int(weights[d])
+	if total == 0:
+		return ""
+	if ai * 2 > total:
+		return "ai"
+	if wait * 2 >= total:
+		return "wait"
+	return ""
+
+
+## Stimmen-Stand fuer die Anzeige: [abgegeben, gesamt]
+func vote_count(state: GameState) -> Array:
+	var votes := current_votes(state)
+	var weights := vote_weights()
+	var given := 0
+	var total := 0
+	for d in weights:
+		total += int(weights[d])
+		if votes.has(d):
+			given += int(weights[d])
+	return [given, total]
+
+
+func _set_vote(device: String, choice: String) -> void:
+	var state := session.state
+	if not is_paused(state):
+		return
+	var v: Dictionary = lobby.get("vote", {})
+	if current_votes(state).is_empty():
+		v = {"player": state.current_player, "round": state.round_number, "votes": {}}
+	v["votes"][device] = choice
+	lobby["vote"] = v
+	if vote_result(state) == "ai":
+		lobby.erase("vote")
+		players()[state.current_player]["ai"] = true
+	_broadcast_lobby()
+
+
 ## Host: KI fuer einen Spieler ein-/ausschalten.
 func set_ai(index: int, on: bool) -> void:
 	if not is_authority() or player_entry(index).is_empty():
@@ -889,7 +987,8 @@ func _announce_info() -> Dictionary:
 			host_name = p["name"]
 			break
 	return {"id": lobby["id"], "proto": PROTOCOL, "version": game_version(), "host": host_name, "players": players().size(),
-		"running": lobby["running"] or is_resume(), "port": PORT}
+		"running": lobby["running"] or is_resume(), "port": PORT, "device": device_id,
+		"peers": multiplayer.get_peers().size() if is_host() else 0}
 
 
 func _enter_game() -> void:
@@ -983,9 +1082,12 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_connected_to_server() -> void:
 	if _reconnecting:
 		_reconnecting = false
+		discovery.stop_search()
 		status_changed.emit("")
 		lobby_changed.emit()
 	_hello.rpc_id(1, device_id, PROTOCOL, _pending_name)
+	if not is_web():
+		_req_hostable.rpc_id(1, LanDiscovery.local_ipv4())
 
 
 func _on_connection_failed() -> void:
@@ -1018,7 +1120,12 @@ func _check_connection(resync: bool) -> void:
 ## erkennt das Geraet an der device_id und schickt den aktuellen Stand.
 func _start_reconnect() -> void:
 	_reconnecting = true
-	_reconnect_until_ms = Time.get_ticks_msec() + int(RECONNECT_GIVE_UP * 1000.0)
+	_reconnect_start_ms = Time.get_ticks_msec()
+	_reconnect_until_ms = _reconnect_start_ms + int(RECONNECT_GIVE_UP * 1000.0)
+	_reconnect_try = 0
+	_old_host_device = _device_of_peer(1)
+	_successor = successor_device(_old_host_device)
+	discovery.start_search()
 	status_changed.emit("Verbindung weg – verbinde neu …")
 	lobby_changed.emit()
 	_try_reconnect.call_deferred()
@@ -1030,14 +1137,159 @@ func _try_reconnect() -> void:
 	if Time.get_ticks_msec() > _reconnect_until_ms:
 		_fail("Verbindung zum Host verloren.")
 		return
+	var waited := (Time.get_ticks_msec() - _reconnect_start_ms) / 1000.0
+	# Alter Host bleibt weg: das naechste Geraet uebernimmt den Host.
+	if waited >= HOST_GRACE and _successor == device_id and not is_web():
+		if _become_host():
+			return
+		_successor = ""
+	var ips := _reconnect_targets(waited >= HOST_GRACE)
+	var ip: String = ips[_reconnect_try % ips.size()]
+	_reconnect_try += 1
 	var old := multiplayer.multiplayer_peer
 	if old and not old is OfflineMultiplayerPeer:
 		old.close()
-	var peer := _connect(_pending_ip)
+	var peer := _connect(ip)
+	if peer:
+		_pending_ip = ip
 	get_tree().create_timer(RECONNECT_INTERVAL).timeout.connect(func():
 		if _reconnecting and (peer == null or multiplayer.multiplayer_peer != peer \
 				or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED):
 			_try_reconnect())
+
+
+# ------------------------------------------------------- Host-Uebernahme
+
+## Moegliche Hosts (PC/Android, nicht Browser): lobby["hostable"] = {device: [ips]}
+func _register_hostable(device: String, ips: Array) -> void:
+	var h: Dictionary = lobby.get("hostable", {})
+	h[device] = ips
+	lobby["hostable"] = h
+
+
+func _device_of_peer(peer: int) -> String:
+	for p in players():
+		if int(p["peer"]) == peer and not p["ai"]:
+			return str(p["device"])
+	return ""
+
+
+## Wer uebernimmt, wenn der Host wegfaellt: der erste verbundene Spieler (in
+## Spielerreihenfolge), dessen Geraet hosten kann. Alle rechnen gleich.
+func successor_device(old_host: String) -> String:
+	var hostable: Dictionary = lobby.get("hostable", {})
+	for p in players():
+		var d := str(p["device"])
+		if p["connected"] and not p["ai"] and d != old_host and d != "" and hostable.has(d):
+			return d
+	return ""
+
+
+## Adressen zum Neuverbinden: im Netz gefundene Hosts dieses Spiels, nach der
+## Wartezeit auch das uebernehmende Geraet, dazu der bisherige Host.
+func _reconnect_targets(after_grace: bool) -> Array:
+	var ips := []
+	for h in discovery.host_list():
+		var info: Dictionary = h["info"]
+		if info.get("id", "") == lobby.get("id", "") and info.get("device", "") != device_id and not ips.has(h["ip"]):
+			ips.append(h["ip"])
+	if after_grace and _successor != "":
+		for ip in lobby.get("hostable", {}).get(_successor, []):
+			if not ips.has(ip):
+				ips.append(ip)
+	if not ips.has(_pending_ip):
+		ips.append(_pending_ip)
+	return ips
+
+
+## Dieses Geraet wird Host des laufenden Spiels (alter Host ist weg).
+func _become_host() -> bool:
+	var old := multiplayer.multiplayer_peer
+	if old and not old is OfflineMultiplayerPeer:
+		old.close()
+	var tls := tls_server_options()
+	var peer := _new_ws_peer()
+	if peer.create_server(PORT, "*", tls) != OK:
+		return false
+	_reconnecting = false
+	multiplayer.multiplayer_peer = peer
+	mode = Mode.HOST
+	discovery.stop_search()
+	discovery.start_host(_announce_info)
+	_peer_devices.clear()
+	# Eigene Spieler sind jetzt Peer 1, alle anderen erst mal getrennt, bis sie
+	# sich neu verbinden (Wiedererkennung ueber die device_id).
+	for p in players():
+		if p["ai"]:
+			continue
+		var mine: bool = str(p["device"]) == device_id
+		p["peer"] = 1 if mine else 0
+		p["connected"] = mine
+	lobby.erase("vote")
+	_register_hostable(device_id, LanDiscovery.local_ipv4())
+	session.move_applied.connect(_on_host_move_applied)
+	director.attach(session)
+	status_changed.emit("")
+	_broadcast_lobby()
+	return true
+
+
+## Host ohne Mitspieler: hat inzwischen ein anderes Geraet das Spiel uebernommen
+## (z. B. weil dieses Geraet minimiert war), tritt es dort als Gast bei.
+func _process(delta: float) -> void:
+	if not is_host() or session == null or not lobby.get("running", false):
+		return
+	if not multiplayer.get_peers().is_empty():
+		if discovery.is_searching():
+			discovery.stop_search()
+		return
+	_orphan_check -= delta
+	if _orphan_check > 0.0:
+		return
+	_orphan_check = 2.0
+	if not discovery.is_searching():
+		discovery.start_search()
+		return
+	for h in discovery.host_list():
+		var info: Dictionary = h["info"]
+		if info.get("id", "") != lobby["id"] or info.get("device", "") == device_id:
+			continue
+		var other := str(info.get("device", ""))
+		if int(info.get("peers", 0)) > 0 or other < device_id:
+			_demote_to_client(h["ip"])
+			return
+
+
+func _demote_to_client(ip: String) -> void:
+	director.detach()
+	if session.move_applied.is_connected(_on_host_move_applied):
+		session.move_applied.disconnect(_on_host_move_applied)
+	discovery.stop_host()
+	web_server.stop()
+	var old := multiplayer.multiplayer_peer
+	mode = Mode.CLIENT
+	if old and not old is OfflineMultiplayerPeer:
+		old.close()
+	multiplayer.multiplayer_peer = null
+	_pending_ip = ip
+	for p in players():
+		if str(p["device"]) == device_id and not p["ai"]:
+			_pending_name = p["name"]
+			break
+	_start_reconnect()
+	_successor = ""
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _req_hostable(ips: Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host() or not _peer_devices.has(id):
+		return
+	var clean := []
+	for ip in ips.slice(0, 8):
+		clean.append(str(ip))
+	_register_hostable(str(_peer_devices[id]["device"]), clean)
+	_broadcast_lobby()
 
 
 func _on_host_move_applied(move: Dictionary, _state: GameState) -> void:
@@ -1137,6 +1389,14 @@ func _req_set_char(index: int, character: Dictionary) -> void:
 	if Attributes.validate_creation(c) == "":
 		p["char"] = c
 		_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _req_vote(choice: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host() or session == null or not _peer_devices.has(id) or not ["wait", "ai"].has(choice):
+		return
+	_set_vote(str(_peer_devices[id]["device"]), choice)
 
 
 @rpc("any_peer", "call_remote", "reliable")

@@ -117,7 +117,8 @@ func _host() -> void:
 	await get_tree().create_timer(1.0).timeout
 	check(not Net.clock_running(), "Zuguhr steht in der Pause")
 	check(s.current_player == 1, "Pause bei Spieler 2")
-	Net.set_ai(1, true)
+	check(Net.vote_result(s) == "", "Noch keine Stimme")
+	Net.cast_vote("ai")  # Host ist der einzige Verbundene -> Mehrheit
 	check(await wait_until(func(): return s.current_player == 2, 20.0), "KI hat den Zug von Spieler 2 gespielt")
 	var ai_moves := 0
 	for m in s.history:
@@ -136,12 +137,36 @@ func _host() -> void:
 	await get_tree().create_timer(1.0).timeout
 	var old_peer := int(p2["peer"])
 	multiplayer.multiplayer_peer.disconnect_peer(old_peer)
-	check(await wait_until(func(): return Net.player_entry(1)["connected"] 			and int(Net.player_entry(1)["peer"]) != old_peer, 30.0), "Client hat sich selbst neu verbunden")
+	check(await wait_until(func(): return Net.player_entry(1)["connected"] and int(Net.player_entry(1)["peer"]) != old_peer, 30.0), "Client hat sich selbst neu verbunden")
 	print("SUMMARY:", summary(s))
 	check(Net.session.map.cell_count() == 1600 and s.settings["map"]["seed"] == 123, "Generierte Karte (Seed 123)")
 	Net.save_setting("turn_time", 0)  # Testwerte nicht als Voreinstellung stehen lassen
 	Net.save_setting("map", {})
 	await get_tree().create_timer(2.0).timeout
+
+	# Host faellt weg: der Client uebernimmt, der alte Host kommt als Gast zurueck.
+	var lobby_id: String = Net.lobby["id"]
+	var round_before := s.round_number
+	Net.leave()
+	await get_tree().create_timer(1.0).timeout
+	Net.discovery.start_search()
+	check(await wait_until(func(): return _find_host(lobby_id) != "", 40.0), "Neuer Host im Netz gefunden")
+	var new_ip := _find_host(lobby_id)
+	Net.discovery.stop_search()
+	check(Net.join(new_ip, "Hosti") == "", "Beim neuen Host beitreten")
+	check(await wait_until(func(): return state() != null and Net.controls(0), 30.0), "Alter Host ist Gast und hat Spieler 1 zurueck")
+	check(Net.is_client(), "Alter Host ist jetzt Client")
+	if state() != null:
+		check(state().round_number >= round_before, "Spielstand vom neuen Host")
+	await get_tree().create_timer(10.0).timeout
+	Net.leave()
+
+
+func _find_host(lobby_id: String) -> String:
+	for h in Net.discovery.host_list():
+		if h["info"].get("id", "") == lobby_id and h["info"].get("device", "") != Net.device_id:
+			return h["ip"]
+	return ""
 
 
 # -------------------------------------------------------------- Client
@@ -210,3 +235,15 @@ func _client() -> void:
 	check(Net.session == session and state() != null, "Spiel lief ohne Menue-Umweg weiter")
 	s = state()
 	print("SUMMARY:", summary(s))
+
+	# Host faellt weg: dieses Geraet uebernimmt den Host.
+	check(await wait_until(func(): return Net.is_host(), 40.0), "Client hat den Host uebernommen")
+	check(Net.session == session and state() != null, "Spiel laeuft beim neuen Host weiter")
+	s = state()
+	if s.current_player == 0 and Net.is_paused(s):
+		Net.cast_vote("ai")
+		check(Net.player_entry(0)["ai"] or Net.player_entry(0)["connected"], "Abstimmung: KI uebernimmt den alten Host")
+	check(await wait_until(func(): return Net.player_entry(0)["connected"], 60.0), "Alter Host ist als Gast zurueck")
+	check(not Net.player_entry(0)["ai"], "Spieler 1 wieder ohne KI")
+	await get_tree().create_timer(3.0).timeout
+	Net.leave()

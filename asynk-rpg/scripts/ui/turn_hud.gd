@@ -32,7 +32,6 @@ var _pause_label: Label
 var _wait_button: Button
 var _ai_button: Button
 ## Host hat "Weiter warten" gewaehlt (fuer diesen Spieler).
-var _waiting_for := -1
 ## Zuletzt angezeigter Spieler am Uebergabe-Bildschirm (LAN-Hotseat).
 var _last_local := -1
 var _season_label: Label
@@ -189,13 +188,11 @@ func _build() -> void:
 	pbox.add_child(buttons)
 	_wait_button = Button.new()
 	_wait_button.text = "Weiter warten"
-	_wait_button.pressed.connect(func():
-		_waiting_for = _session.state.current_player
-		_refresh(_session.state))
+	_wait_button.pressed.connect(func(): Net.cast_vote("wait"))
 	buttons.add_child(MenuStyle.touch(_wait_button))
 	_ai_button = Button.new()
 	_ai_button.text = "KI übernimmt"
-	_ai_button.pressed.connect(func(): Net.set_ai(_session.state.current_player, true))
+	_ai_button.pressed.connect(func(): Net.cast_vote("ai"))
 	buttons.add_child(MenuStyle.touch(_ai_button))
 
 	# --- Uebergabe-Bildschirm (Hotseat) ---
@@ -400,16 +397,18 @@ func _refresh_pause(state: GameState) -> void:
 	var paused := Net.is_paused(state)
 	_pause_panel.visible = paused
 	if not paused:
-		_waiting_for = -1
 		return
 	var who: String = state.current()["name"]
-	var decided := _waiting_for == state.current_player
-	if Net.is_host():
-		_pause_label.text = ("Warte auf %s …" if decided else "%s hat die Verbindung verloren.\nWarten oder die KI spielen lassen?") % who
+	var result := Net.vote_result(state)
+	var mine := Net.my_vote(state)
+	var count := Net.vote_count(state)
+	if result == "wait":
+		_pause_label.text = "Warte auf %s … (Mehrheit: warten)" % who
 	else:
-		_pause_label.text = "%s hat die Verbindung verloren.\nDer Host entscheidet: warten oder KI." % who
-	_wait_button.visible = Net.is_host() and not decided
-	_ai_button.visible = Net.is_host()
+		_pause_label.text = "%s hat die Verbindung verloren.\nWarten oder KI spielen lassen, bis %s zurück ist?\n%d von %d Stimmen%s" % [
+			who, who, count[0], count[1], "" if mine == "" else (" · du: " + ("warten" if mine == "wait" else "KI"))]
+	_wait_button.visible = mine != "wait"
+	_ai_button.visible = mine != "ai"
 
 
 func _on_turn_started(player_index: int, state: GameState) -> void:
