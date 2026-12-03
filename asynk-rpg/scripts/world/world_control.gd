@@ -27,6 +27,7 @@ var _trade: TradeDialog
 var _team: TeamDialog
 var tile_info: TileInfoPanel
 var _hover_cell := Vector2i(-99999, -99999)
+var _tap_armed := false
 
 
 func _ready() -> void:
@@ -111,14 +112,42 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not Ui.covers(event.position) and not Hud.covers(event.position) \
 			and not tile_menu.covers(event.position):
 		tile_info.show_cell(_screen_to_cell(event.position))
-	if Input.is_action_just_pressed("MOUSE_BUTTON_LEFT") or (event is InputEventScreenTouch and event.pressed):
+	# Tippen/Klicken: genau ein Ereignis je Tipp auswerten. Am Handy kommen ein
+	# Touch- und ein nachgebildetes Maus-Ereignis im selben Frame; frueher wurde
+	# der Tipp darum doppelt gezaehlt und das Feldmenue gleich wieder geschlossen.
+	var tap := _tap_phase(event)
+	if tap == 1:
 		StartMousPos = event.position
-	if Input.is_action_just_released("MOUSE_BUTTON_LEFT") and StartMousPos.distance_to(event.position) < 10:
+		_tap_armed = true
+	if tap == -1 and _tap_armed and StartMousPos.distance_to(event.position) < _tap_slop():
+		_tap_armed = false
 		_on_tap(event.position)
 	else:
+		if tap == -1:
+			_tap_armed = false
 		Camera.moveCamera(event)
 		if event is InputEventMouseMotion and event.button_mask == 0:
 			_on_hover(event.position)
+
+
+## 1 = Tipp beginnt, -1 = Tipp endet, 0 = sonst. Mit Maus-Nachbildung (Standard)
+## zaehlt nur das Maus-Ereignis, sonst nur der erste Finger. Ein zweiter Finger
+## (Zoomen) bricht den Tipp ab.
+func _tap_phase(event: InputEvent) -> int:
+	if event is InputEventScreenTouch and event.index > 0:
+		_tap_armed = false
+		return 0
+	var from_touch_too: bool = ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		return 1 if event.pressed else -1
+	if not from_touch_too and event is InputEventScreenTouch and event.index == 0:
+		return 1 if event.pressed else -1
+	return 0
+
+
+## Wie weit sich der Finger bewegen darf, damit es noch ein Tipp ist (in Pixeln).
+func _tap_slop() -> float:
+	return maxf(10.0, DisplayServer.screen_get_dpi() * 0.08)
 
 
 func _screen_to_cell(screen_pos: Vector2) -> Vector2i:

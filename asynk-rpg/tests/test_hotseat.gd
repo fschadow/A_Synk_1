@@ -23,6 +23,21 @@ func two_steps_away(session: GameSession, s: GameState, from: Vector2i) -> Vecto
 	return from
 
 
+## Wartet, bis keine Figur mehr laeuft oder eine Aktion vorspielt (max. 10 s),
+## dann noch secs Sekunden (Zug-Ende-Automatik, Anzeige).
+func settle(secs: float) -> void:
+	var deadline := Time.get_ticks_msec() + 10000
+	await get_tree().process_frame
+	while Time.get_ticks_msec() < deadline:
+		var moving := false
+		for agent in get_tree().get_nodes_in_group("hex_agents"):
+			moving = moving or agent.isMoving
+		if not moving:
+			break
+		await get_tree().process_frame
+	await get_tree().create_timer(secs).timeout
+
+
 func _ready() -> void:
 	var world: Node = load("res://scenes/node_2d.tscn").instantiate()
 	var session: GameSession = world.get_node("GameSession")
@@ -51,7 +66,7 @@ func _ready() -> void:
 	check(s.players[0]["steps_left"] == s.move_points(0) - 2, "Spieler 1 hat noch %d Schritte" % (s.move_points(0) - 2))
 	check(not session.submit({"type": "end_turn", "player": 1, "round": 1}), "Spieler 2 darf nicht beenden")
 
-	await get_tree().create_timer(1.0).timeout
+	await settle(1.0)
 	check(a1.global_position.distance_to(agent1.cell_to_position(target)) < 0.5, "Figur 1 ist sichtbar angekommen")
 
 	var p2_before := a2.global_position
@@ -78,7 +93,7 @@ func _ready() -> void:
 	var screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(tap_target))
 	world._on_tap(screen)
 	check(s.players[0]["pos"] == tap_target, "Tipp auf Nachbarfeld bewegt die Figur (%s -> %s)" % [from, tap_target])
-	await get_tree().create_timer(0.6).timeout
+	await settle(0.6)
 
 	# --- Abbauen in der echten Szene: naechsten Baum suchen, hinlaufen lassen, faellen ---
 	var tree_id := ""
@@ -108,7 +123,7 @@ func _ready() -> void:
 		check(layer.get_cell_source_id(cell) != -1, "Baum ist vor dem Faellen sichtbar")
 		check(session.request_action(cell, ResourceConfig.ACT_FELL), "Faellen klappt: " + tree_id)
 		check(s.players[0]["inv"][ResourceConfig.HOLZ] == ResourceConfig.FELL_WOOD, "Holz im Inventar")
-		await get_tree().create_timer(1.2).timeout
+		await settle(1.2)
 		check(layer.get_cell_source_id(cell) == -1, "Gefaellter Baum ist von der Karte verschwunden")
 	# --- Leer gesammelter Baum wird blass und nach dem Nachwachsen wieder normal ---
 	var view = world.get_node("ResourceView")
@@ -175,12 +190,13 @@ func _ready() -> void:
 			break
 	sel_me["steps_left"] = 4
 	var sel_screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(sel_target))
+	await settle(0.1)  # Aktions-Animation (Auftrag) abwarten
 	world._on_tap(sel_screen)
 	check(world.tile_menu.visible, "Auswahl: Kontextmenue offen")
 	check(sel_me["pos"] != sel_target, "Auswahl: Tipp allein laeuft nicht")
 	check(world.tile_menu.choose("walk"), "Kontextmenue hat 'Hinlaufen'")
 	check(sel_me["pos"] == sel_target and not world.tile_menu.visible, "Hinlaufen aus dem Menue")
-	await get_tree().create_timer(0.6).timeout
+	await settle(0.6)
 	# Tipp neben ein offenes Menue schliesst es nur (ohne zu laufen)
 	var back_cell: Vector2i = sel_me["pos"]
 	for o in HexMap.NEIGHBOR_OFFSETS:
@@ -211,7 +227,7 @@ func _ready() -> void:
 	world._on_tap(far_screen)
 	check(me.get("goal") == far, "Zweiter Tipp: Ziel gemerkt")
 	check(me["pos"] != pos_before, "Zweiter Tipp: erstes Stueck gelaufen")
-	await get_tree().create_timer(1.5).timeout
+	await settle(1.5)
 	# Naechste Runde: HUD bietet "Loslaufen" an
 	# (Der Zug kann schon automatisch beendet sein, wenn die Schritte aufgebraucht sind.)
 	var goal_player := s.current_player
@@ -225,7 +241,7 @@ func _ready() -> void:
 	var p_goal: Vector2i = s.players[goal_player]["pos"]
 	hud._goal_go.pressed.emit()
 	check(s.players[goal_player]["pos"] != p_goal, "Loslaufen bringt die Figur weiter")
-	await get_tree().create_timer(1.5).timeout
+	await settle(1.5)
 	if s.players[goal_player].get("goal") != null:
 		while s.current_player != goal_player:
 			session.request_end_turn()
@@ -257,7 +273,7 @@ func _ready() -> void:
 	cam.position += Vector2(5000, -3000)
 	cam.zoom = Vector2(0.1, 0.1)
 	hud.focus_requested.emit()
-	await get_tree().create_timer(0.6).timeout
+	await settle(0.6)
 	var cur_fig: Node2D = a1 if s.current_player == 0 else a2
 	# Am Kartenrand haelt die Kamera-Begrenzung sie etwas vor der Figur an.
 	check(cam.position.distance_to(cur_fig.global_position) < 300.0, "Zur Figur: Kamera steht bei der Figur am Zug")
@@ -284,14 +300,14 @@ func _ready() -> void:
 	mover["steps_left"] = 1
 	hud.auto_end = false
 	check(session.request_move_to(step_to), "Letzten Schritt gehen (Schalter aus)")
-	await get_tree().create_timer(1.2).timeout
+	await settle(1.2)
 	check(s.current_player == before_player, "Schalter aus: Zug endet nicht von selbst")
 	hud.auto_end = true
 	mover["steps_left"] = 1
 	mover["actions_left"] = 0  # keine Aktion mehr moeglich
 	var back: Vector2i = session.map.neighbors(mover["pos"]).filter(func(c): return GameRules.step_cost(s, session.map, c) == 1 		and not s.occupied_cells(s.current_player).has(c))[0]
 	check(session.request_move_to(back), "Letzten Schritt gehen (Schalter an)")
-	await get_tree().create_timer(1.5).timeout
+	await settle(1.5)
 	check(s.current_player != before_player, "Schalter an: Zug endet automatisch")
 	hud.auto_end = false
 	hud._overlay.visible = false
@@ -323,8 +339,44 @@ func _ready() -> void:
 	world._team.visible = false
 	check(session.request_end_turn(), "Spieler 2 ist fertig")
 	check(s.round_number == team_round + 1 and s.turn_player == 0, "Naechste Runde, Team A wieder dran")
-	await get_tree().create_timer(0.8).timeout
+	await settle(0.8)
 	hud._overlay.visible = false
+
+	# --- Runde 3: Touch-Tipp, Seitenmenue, "Du bist dran", Sammel-Schrift, Pupillen ---
+	await settle(0.1)
+	hud._overlay.visible = false
+	ui._buttons[Glob.Status.Nothing].button_pressed = true
+	var tcell: Vector2i = session.map.neighbors(s.current()["pos"]).filter(func(c): return session.map.is_walkable(c))[0]
+	var tpos: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(tcell))
+	# Am Handy kommen Touch- und nachgebildetes Maus-Ereignis zusammen: Menue muss offen bleiben
+	for pressed in [true, false]:
+		var te := InputEventScreenTouch.new()
+		te.index = 0
+		te.pressed = pressed
+		te.position = tpos
+		world._input(te)
+		var me_ev := InputEventMouseButton.new()
+		me_ev.button_index = MOUSE_BUTTON_LEFT
+		me_ev.pressed = pressed
+		me_ev.position = tpos
+		world._input(me_ev)
+	check(world.tile_menu.visible, "Touch-Tipp oeffnet das Feldmenue (und schliesst es nicht gleich)")
+	world.tile_menu.close()
+	var hidden_before: bool = hud.is_panel_hidden()
+	hud.set_panel_hidden(true)
+	check(not hud._panel.visible and hud._show_button.visible, "Seitenmenue ausgeblendet, Einblende-Knopf da")
+	check(hud.covers(hud._show_button.get_global_rect().get_center()), "Einblende-Knopf faengt Tipps ab")
+	hud.set_panel_hidden(false)
+	check(hud._panel.visible and not hud._show_button.visible, "Seitenmenue wieder eingeblendet")
+	hud.set_panel_hidden(hidden_before)
+	hud.notify_my_turn("A")
+	check(hud.turn_notice_text().contains("dran"), "Hinweis 'du bist dran' in der Mitte")
+	var ag = world.get_node("Objects/CharacterBody2D").get_node("HexAgent")
+	ag._show_gain({"got": {"selten": 1, "aeste": 1}}, false)
+	check(ag.last_float_text.contains("Seltenes") and ag.last_float_text.contains("Äste"), "Sammel-Schrift: " + ag.last_float_text)
+	var eyes = world.get_node("Objects/CharacterBody2D/Sprite2D").get_node_or_null("Eyes")
+	check(eyes != null, "Figur hat bewegliche Pupillen")
+	await settle(0.1)
 
 	# --- Spielende: Aufbau-Modus, Ruf erreicht -> Endbildschirm, keine Zuege mehr ---
 	s.settings["mode"] = GameModes.AUFBAU

@@ -39,7 +39,7 @@ static func stock_text(state: GameState, id: String, kind: String) -> String:
 	return text
 
 
-## Was man hier bekommt ("Äste + Obst", "Erz" …) mit der passenden Faehigkeit.
+## Was man hier bekommt ("Äste / Laub / Obst (selten: Kräuter, Seltenes)" …) mit der passenden Faehigkeit.
 static func yield_text(state: GameState, kind: String) -> String:
 	for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
 		if ResourceConfig.action_fits(action, kind):
@@ -49,7 +49,14 @@ static func yield_text(state: GameState, kind: String) -> String:
 				names.append(ResourceConfig.ITEM_NAMES[item])
 			var verb: String = {ResourceConfig.ACT_COLLECT: "Sammeln", ResourceConfig.ACT_MINE: "Abbauen",
 				ResourceConfig.ACT_FISH: "Fischen"}[action]
-			return "%s: %s" % [verb, " + ".join(names)]
+			# Baeume geben zufaellig eine Sorte; dazu seltene Zufallsfunde
+			var text := "%s: %s" % [verb, " / ".join(names)]
+			var finds := []
+			for item in ResourceConfig.bonus_drops(action, kind):
+				finds.append(ResourceConfig.ITEM_NAMES[item])
+			if not finds.is_empty():
+				text += " (selten: %s)" % ", ".join(finds)
+			return text
 	return ""
 
 

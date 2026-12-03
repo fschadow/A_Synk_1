@@ -86,15 +86,22 @@ static func apply_look(body: Node2D, character: Dictionary) -> void:
 	var sprite := body.get_node_or_null("Sprite2D") as Sprite2D
 	if sprite == null or character.is_empty():
 		return
-	sprite.texture = figure_texture(character)
+	sprite.texture = figure_texture(character, false)
 	# Grafik 128x128, Fuesse bei y = 120: so stehen sie auf dem Ring.
 	sprite.offset = Vector2(0, -50)
+	# Pupillen extra, damit sie dem Cursor / der letzten Beruehrung folgen.
+	var eyes := sprite.get_node_or_null("Eyes") as FigureEyes
+	if eyes == null:
+		eyes = FigureEyes.new()
+		eyes.name = "Eyes"
+		sprite.add_child(eyes)
+	eyes.setup(str(Attributes.normalize_char(character)["species"]), sprite.offset)
 
 
-static func figure_texture(character: Dictionary) -> Texture2D:
+static func figure_texture(character: Dictionary, pupils := true) -> Texture2D:
 	var c := Attributes.normalize_char(character)
-	var key := "%s|%s|%s" % [c["species"], c["fur"], c["cloth"]]
+	var key := "%s|%s|%s|%s" % [c["species"], c["fur"], c["cloth"], pupils]
 	if not _figure_cache.has(key):
-		var img := AnimalArt.new().figure(c["species"], AnimalArt.look_for_char(c))
+		var img := AnimalArt.new().figure(c["species"], AnimalArt.look_for_char(c), pupils)
 		_figure_cache[key] = ImageTexture.create_from_image(img)
 	return _figure_cache[key]

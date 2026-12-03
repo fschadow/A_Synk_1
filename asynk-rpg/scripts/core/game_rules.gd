@@ -184,8 +184,7 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 		"action": action, "target": target, "kind": objects.kind(target)}
 	if action == ResourceConfig.ACT_FELL:
 		harvest["regrow"] = fell_regrows(state, map, objects, target)
-	if item != "" and action == ResourceConfig.ACT_COLLECT:
-		harvest["item"] = item
+	# Sammeln: keine Sorte mehr waehlbar, der Ertrag wird gewuerfelt.
 	# Abbau gegen den Stand NACH dem Hinlaufen pruefen (z. B. Tragegrenze).
 	var after := state.duplicate_state()
 	for m in moves:
@@ -707,7 +706,6 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 		var item := str(move["item"])
 		if not y.has(item):
 			return "%s gibt es hier gerade nicht" % ResourceConfig.ITEM_NAMES.get(item, item)
-		y = {item: 1}
 	var room := false
 	for item in y:
 		if me["inv"][item] < state.carry_limit(int(move["player"])):
@@ -805,6 +803,19 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 			_end_turn(state, int(m["player"]))
 
 
+## Zufall fuers Sammeln: fest aus Kartenseed, Runde, Spieler, Ziel, Vorrat und
+## uebrigen Aktionen (nicht aus der Zugliste), damit Host und Clients (und Wiederholungen) gleich wuerfeln.
+static func harvest_rng(state: GameState, m: Dictionary) -> RandomNumberGenerator:
+	var me := state.players[int(m["player"])]
+	var target := str(m["target"])
+	var key := "%d|%d|%d|%s|%s|%d|%d" % [int(state.settings.get("map", {}).get("seed", 0)), state.round_number,
+		int(m["player"]), target, str(m["action"]), state.resource_amount(target, str(m["kind"])),
+		int(me["actions_left"])]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	return rng
+
+
 ## Die Objektart steckt in der ID nicht drin, deshalb wird sie beim Erzeugen des
 ## Zugs mitgespeichert ("kind"), damit apply() ohne WorldObjects auskommt.
 static func _apply_harvest(state: GameState, m: Dictionary) -> void:
@@ -813,18 +824,24 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var target: String = m["target"]
 	me["actions_left"] -= ResourceConfig.ACTION_COST
 	Specs.add_xp(me, "str+dex", 2 if m["action"] == ResourceConfig.ACT_FELL else 1)
-	var y := ResourceConfig.yields(m["action"], kind, state.season())
-	# Sammeln mit Sorte: genau 1 Stueck davon (alte Zuege ohne "item": alles)
-	var chosen: String = m["item"] if m.has("item") and m["action"] == ResourceConfig.ACT_COLLECT else ""
-	if chosen != "":
-		y = {chosen: 1}
-	# Begleiter-Faehigkeit: z. B. Hase +1 Kraeuter beim Sammeln, Dachs +1 Stein beim Abbauen
+	# Ertrag wuerfeln (auf allen Geraeten gleich, siehe harvest_rng). Eine
+	# gewaehlte Sorte ("item", alte Zuege) zaehlt nicht mehr: Baeume geben zufaellig.
+	var y := ResourceConfig.roll(m["action"], kind, state.season(), harvest_rng(state, m))
+	# Begleiter-Faehigkeit: z. B. Hase +1 Kraeuter, Igel +1 Obst – nur wenn diese
+	# Sorte gerade herauskam; Dachs +1 Stein beim Abbauen, Biber +1 Holz beim Faellen.
 	var extra: Dictionary = Specs.ability(me)["yield"].get(m["action"], {})
 	for item in extra:
-		if chosen == "" or item == chosen:
-			y[item] = int(y.get(item, 0)) + int(extra[item])
+		if y.has(item):
+			y[item] = int(y[item]) + int(extra[item])
+	var got := {}
 	for item in y:
+		var before_n: int = me["inv"][item]
 		me["inv"][item] = mini(me["inv"][item] + y[item], state.carry_limit(m["player"]))
+		got[item] = int(y[item])
+		if me["inv"][item] - before_n < got[item]:
+			got[item] = me["inv"][item] - before_n
+	# Fuer die Anzeige (Schrift ueber dem Kopf): was wirklich dazukam.
+	m["got"] = got
 	if m["action"] == ResourceConfig.ACT_FELL:
 		state.resources[target] = {"amount": 0, "since": state.round_number, "gone": true,
 			"regrow": bool(m.get("regrow", false))}
@@ -1134,15 +1151,8 @@ static func resource_icon(kind: String) -> String:
 		return "stone"
 	if kind == ResourceConfig.KIND_PUDDLE or Terrain.is_water(kind):
 		return "fish"
-	match kind:
-		ResourceConfig.KIND_ORE:
-			return "ore"
-		ResourceConfig.KIND_CRYSTAL:
-			return "crystal"
-		ResourceConfig.KIND_HERBS:
-			return "herbs"
-		ResourceConfig.KIND_REEDS:
-			return "reeds"
+	if kind == ResourceConfig.KIND_REEDS:
+		return "reeds"
 	return ""
 
 
@@ -1238,9 +1248,15 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			# Sorten dieses Objekts: Sammeln je nach Jahreszeit, Abbauen/Fischen
 			# was es hergibt (Stein, Erz, Seltenes, Fisch), Faellen ohne Sorte.
 			var items: Array = [""]
+			var hint := ""
 			if action == ResourceConfig.ACT_COLLECT:
-				items = collect_items(state, kind)
-				if items.is_empty():
+				# Keine Sortenwahl mehr: der Ertrag wird gewuerfelt.
+				var possible := collect_items(state, kind)
+				var names: Array = []
+				for it in possible:
+					names.append(ResourceConfig.ITEM_NAMES.get(it, it))
+				hint = "/".join(names)
+				if possible.is_empty():
 					if not seen.has("collect_none"):
 						seen["collect_none"] = true
 						out.append({"id": "collect", "action": action, "item": "", "target": id,
@@ -1249,13 +1265,15 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			elif action == ResourceConfig.ACT_MINE or action == ResourceConfig.ACT_FISH:
 				items = ResourceConfig.yields(action, kind, state.season()).keys()
 			for item in items:
-				var key: String = action + "_" + item
+				var key: String = action + "_" + item + "_" + hint
 				if seen.has(key):
 					continue  # gleiche Aktion+Sorte nur einmal (z. B. zwei Baeume)
 				seen[key] = true
 				var text: String = ACTION_TEXT[action]
 				if item != "":
 					text += " ▸ " + ResourceConfig.ITEM_NAMES.get(item, item)
+				elif hint != "":
+					text += " ▸ " + hint
 				var e := {"id": action + ("_" + item if item != "" else ""), "action": action, "item": item,
 					"target": id, "text": text, "enabled": false, "reason": ""}
 				if not my_turn:

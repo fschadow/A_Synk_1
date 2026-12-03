@@ -66,13 +66,14 @@ func village(species: String, look: Dictionary) -> Image:
 
 
 ## Kleine Spielfigur (128x128), Fuesse bei y = 120.
-func figure(species: String, look: Dictionary) -> Image:
+## pupils = false: ohne Pupillen (die zeichnet dann FigureEyes beweglich darueber).
+func figure(species: String, look: Dictionary, pupils := true) -> Image:
 	_canvas(128, 2)
 	ellipse(64, 121, 22, 6, Color(0, 0, 0, 0.3))
 	# Beine
 	ellipse(54, 112, 7, 10, (look["cloth"] as Color).darkened(0.35), 0, 1.5)
 	ellipse(74, 112, 7, 10, (look["cloth"] as Color).darkened(0.35), 0, 1.5)
-	animal(species, look, 64, 52, 0.5)
+	animal(species, look, 64, 52, 0.5, true, pupils)
 	return _finish(128)
 
 
@@ -159,7 +160,7 @@ func _hut(cx: float, ground: float, w: float, roof: Color) -> void:
 # ----------------------------------------------------------------- Tiere
 
 ## Kopf + Oberkoerper. (cx, cy) = Kopfmitte, k = Groesse (1 = Portraet).
-func animal(kind: String, look: Dictionary, cx: float, cy: float, k: float, body := true) -> void:
+func animal(kind: String, look: Dictionary, cx: float, cy: float, k: float, body := true, pupils := true) -> void:
 	var fur: Color = look["fur"]
 	var light: Color = look["light"]
 	var cloth: Color = look["cloth"]
@@ -246,7 +247,8 @@ func animal(kind: String, look: Dictionary, cx: float, cy: float, k: float, body
 	for side in [-1, 1]:
 		var ex: float = cx + side * 22 * k
 		ellipse(ex, ey, eye_r * k, eye_r * k, Color.WHITE, 0, o * 0.6)
-		ellipse(ex + 1.5 * k, ey + 1 * k, eye_r * 0.55 * k, eye_r * 0.55 * k, OUTLINE)
-		ellipse(ex + 3 * k, ey - 2 * k, 1.8 * k, 1.8 * k, Color.WHITE)
+		if pupils:
+			ellipse(ex + 1.5 * k, ey + 1 * k, eye_r * 0.55 * k, eye_r * 0.55 * k, OUTLINE)
+			ellipse(ex + 3 * k, ey - 2 * k, 1.8 * k, 1.8 * k, Color.WHITE)
 		if kind != "eule" and kind != "rabe":
 			ellipse(cx + side * 34 * k, cy + 16 * k, 8 * k, 5 * k, Color(1, 0.5, 0.5, 0.45))

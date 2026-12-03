@@ -41,8 +41,11 @@ enum Mode {OFF, LOCAL, HOST, CLIENT}
 const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
+## Spielport; fuer Tests per Umgebungsvariable ASYNK_PORT aenderbar (dann
+## Suche auf ASYNK_PORT + 1), damit sie neben einem laufenden Spiel gehen.
+static var game_port: int = int(OS.get_environment("ASYNK_PORT")) if OS.get_environment("ASYNK_PORT").is_valid_int() else PORT
 const MAX_PLAYERS := 20
-const PROTOCOL := 12
+const PROTOCOL := 13
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -101,7 +104,7 @@ func _ready() -> void:
 	device_id = _load_device_id()
 	lobby = _empty_lobby()
 	discovery = LanDiscovery.new()
-	discovery.port = DISCOVERY_PORT
+	discovery.port = DISCOVERY_PORT if game_port == PORT else game_port + 1
 	add_child(discovery)
 	director = TurnDirector.new()
 	add_child(director)
@@ -206,7 +209,7 @@ static func cert_hint(ip: String) -> String:
 	if not is_web() or ip == "":
 		return ""
 	return "\nFalls es nicht klappt: https://%s:%d im Browser öffnen, Warnung bestätigen und erneut beitreten." % [
-		LanDiscovery.url_host(ip), PORT]
+		LanDiscovery.url_host(ip), game_port]
 
 
 static func _new_ws_peer() -> WebSocketMultiplayerPeer:
@@ -477,7 +480,7 @@ func _connect(ip: String) -> WebSocketMultiplayerPeer:
 	# Browser pruefen das Zertifikat selbst (einmal bestaetigt), Apps nehmen
 	# das selbst signierte Zertifikat des Hosts ungeprueft an.
 	var tls: TLSOptions = null if is_web() else TLSOptions.client_unsafe()
-	if peer.create_client("wss://%s:%d" % [LanDiscovery.url_host(ip), PORT], tls) != OK:
+	if peer.create_client("wss://%s:%d" % [LanDiscovery.url_host(ip), game_port], tls) != OK:
 		return null
 	multiplayer.multiplayer_peer = peer
 	return peer
@@ -969,8 +972,8 @@ func _open_server() -> String:
 		return "Im Browser kann man kein LAN-Spiel eröffnen – bitte auf PC oder Handy."
 	var tls := tls_server_options()
 	var peer := _new_ws_peer()
-	if peer.create_server(PORT, "*", tls) != OK:
-		return "Port %d ist belegt – läuft schon ein Spiel auf diesem Gerät?" % PORT
+	if peer.create_server(game_port, "*", tls) != OK:
+		return "Port %d ist belegt – läuft schon ein Spiel auf diesem Gerät?" % game_port
 	multiplayer.multiplayer_peer = peer
 	mode = Mode.HOST
 	discovery.start_host(_announce_info)
@@ -1032,7 +1035,7 @@ func _announce_info() -> Dictionary:
 			host_name = p["name"]
 			break
 	return {"id": lobby["id"], "proto": PROTOCOL, "version": game_version(), "host": host_name, "players": players().size(),
-		"running": lobby["running"] or is_resume(), "port": PORT, "device": device_id,
+		"running": lobby["running"] or is_resume(), "port": game_port, "device": device_id,
 		"peers": multiplayer.get_peers().size() if is_host() else 0}
 
 
@@ -1254,7 +1257,7 @@ func _become_host() -> bool:
 		old.close()
 	var tls := tls_server_options()
 	var peer := _new_ws_peer()
-	if peer.create_server(PORT, "*", tls) != OK:
+	if peer.create_server(game_port, "*", tls) != OK:
 		return false
 	_reconnecting = false
 	multiplayer.multiplayer_peer = peer

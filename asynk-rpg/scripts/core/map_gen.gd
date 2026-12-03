@@ -312,8 +312,7 @@ static func _place_objects(cells: Array, types: Dictionary, rng: RandomNumberGen
 			Terrain.FOREST:
 				if rng.randf() < 0.85:
 					objects[WorldObjects.make_id(c, L)] = tree
-				if rng.randf() < 0.12:
-					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_HERBS
+				rng.randf()  # frueher Kraeuter; Zufallsfolge bleibt gleich
 			Terrain.DENSE_FOREST:
 				if rng.randf() < 0.95:
 					objects[WorldObjects.make_id(c, L)] = tree
@@ -322,28 +321,23 @@ static func _place_objects(cells: Array, types: Dictionary, rng: RandomNumberGen
 			Terrain.HILLS:
 				if rng.randf() < 0.3:
 					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
-				if rng.randf() < 0.15:
-					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_ORE
+				rng.randf()  # frueher Erzader (Erz faellt jetzt beim Abbauen an Stein ab)
 			Terrain.MOUNTAIN:
 				if rng.randf() < 0.3:
-					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_ORE
-				if rng.randf() < 0.07:
-					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_CRYSTAL
+					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
+				rng.randf()  # frueher Kristall
 			Terrain.SWAMP:
 				if rng.randf() < 0.4:
 					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_REEDS
-				if rng.randf() < 0.2:
-					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_HERBS
+				rng.randf()  # frueher Kraeuter
 			Terrain.DESERT:
 				if rng.randf() < 0.06:
 					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
-				if rng.randf() < 0.02:
-					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_CRYSTAL
+				rng.randf()  # frueher Kristall
 			Terrain.TUNDRA:
 				if rng.randf() < 0.12:
 					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE
-				if rng.randf() < 0.06:
-					objects[WorldObjects.make_id(c, L)] = ResourceConfig.KIND_HERBS
+				rng.randf()  # frueher Kraeuter
 			Terrain.BEACH:
 				if rng.randf() < 0.05:
 					objects[WorldObjects.make_id(c, R)] = ResourceConfig.KIND_STONE

@@ -18,7 +18,33 @@ Stand: 2026-12-03. Quelle: Notizen des Nutzers (WhatsApp, 2026-12-02).
   Host; der alte Host kommt als Mitspieler zurück. Weitergespielt wird, bis ein getrennter Spieler dran ist.
 - [x] Abstimmung, wenn ein getrennter Spieler dran ist: Mehrheit der verbundenen Spieler, Gleichstand = warten;
   KI spielt, bis er zurück ist.
-- [ ] Danach alles für alle Geräte bauen (Windows, Android, Web).
+- [x] Danach alles für alle Geräte bauen (Windows, Android, Web).
+
+## Runde 3 (Notizen 2026-12-03, erledigt 2026-12-03)
+
+Handy/Bedienung:
+10. [x] **Feldmenü (Dropdown im Spiel) öffnet per Tipp** (am Handy fehlt das). Karte ziehen funktioniert bereits.
+11. [x] **Seitenmenü ausblendbar**: Knopf oben links am Menü blendet aus; ist es aus, erscheint oben
+    rechts in der Ecke ein Knopf zum Einblenden.
+12. [x] **„Du bist dran“-Hinweis**: Nachricht in der Bildschirmmitte + Pling; Pling im Seitenmenü abschaltbar.
+13. [x] **Ruckler/Standbilder bei Bewegungen** prüfen und beheben (ohne Einfluss aufs Spiel; sonst nachfragen).
+    Ursache: Nebel-Ebene wurde bei jedem Zug komplett geleert und neu gefüllt; jetzt nur geänderte Felder.
+    Laufen als ein durchgehender Tween (keine Pause je Feld).
+
+Sammeln/Rohstoffe:
+14. [x] **Seltene Rohstoffe**: kein eigenes Vorkommen (Kristall) mehr, 5 % Drop-Chance bei jedem Sammeln
+    (Bäume, Stein, Fischen, Schilf).
+15. [x] **Erze**: kein eigenes Vorkommen mehr, 10 % Drop-Chance beim Sammeln an Stein.
+16. [x] **Kräuter**: kein eigenes Vorkommen mehr, 10 % Drop-Chance beim Sammeln an Bäumen.
+17. [x] **Bäume**: zufällig Äste oder Laub. Apfelbaum: zufällig Äste, Laub oder Obst; im Sommer 75 % Obst
+    (Rest Äste/Laub je zur Hälfte).
+18. [x] **Sammel-Text**: Gesammeltes erscheint einmal als Schrift über dem Kopf;
+    bei seltenen/Erz/Kräutern deutlicher hervorgehoben + kurz Konfetti-Partikel.
+
+Animation/Optik:
+19. [x] **Bewegung Feld zu Feld halb so schnell** (doppelte Dauer).
+20. [x] **Einfache Animationen für alle Aktionen** (wie Sammeln), wo passend tierspezifisch.
+21. [x] **Pupillen folgen dem Cursor** (Charakter).
 
 ## Danach (größer)
 

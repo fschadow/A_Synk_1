@@ -47,6 +47,15 @@ var _goal_go: Button
 var _end_overlay: ColorRect
 var _end_label: Label
 var _mode_label: Label
+## Seitenmenue ausblenden/einblenden (Knopf oben links am Menue / oben rechts in der Ecke).
+var _hide_button: Button
+var _show_button: Button
+## "Du bist dran": Hinweis in der Bildschirmmitte + Pling (abschaltbar, gespeichert).
+var _turn_notice: Label
+var _notice_tween: Tween
+var _ping: AudioStreamPlayer
+var ping_on := true
+const PING_SOUND := "res://assets/sounds/turn_ping.wav"
 
 
 func _ready() -> void:
@@ -77,8 +86,22 @@ func is_blocking() -> bool:
 ## true, wenn der Bildschirmpunkt auf diesem HUD liegt (wichtig fuer Touch,
 ## wo es kein "Maus ist ueber dem Knopf" gibt).
 func covers(screen_pos: Vector2) -> bool:
-	return _overlay.visible or _end_overlay.visible or _panel.get_global_rect().has_point(screen_pos) \
+	return _overlay.visible or _end_overlay.visible \
+		or (_panel.visible and _panel.get_global_rect().has_point(screen_pos)) \
+		or (_show_button.visible and _show_button.get_global_rect().has_point(screen_pos)) \
 		or (_pause_panel.visible and _pause_panel.get_global_rect().has_point(screen_pos))
+
+
+## Seitenmenue aus-/einblenden (Einstellung wird gespeichert).
+func set_panel_hidden(hide: bool) -> void:
+	_panel.visible = not hide
+	_show_button.visible = hide
+	Glob.MouseOnUI = false
+	Net.save_setting("hud_hidden", hide)
+
+
+func is_panel_hidden() -> bool:
+	return not _panel.visible
 
 
 func _build() -> void:
@@ -89,6 +112,16 @@ func _build() -> void:
 	add_child(_panel)
 	var box := VBoxContainer.new()
 	_panel.add_child(box)
+	# Oben links: Menue ausblenden
+	var top := HBoxContainer.new()
+	box.add_child(top)
+	_hide_button = Button.new()
+	_hide_button.text = "▶ Ausblenden"
+	_hide_button.flat = true
+	_hide_button.tooltip_text = "Seitenmenü ausblenden"
+	_hide_button.pressed.connect(func(): set_panel_hidden(true))
+	_hide_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	top.add_child(MenuStyle.touch(_hide_button))
 	_info = Label.new()
 	box.add_child(_info)
 	_mode_label = Label.new()
@@ -161,6 +194,15 @@ func _build() -> void:
 		Net.save_setting("auto_end_turn", on))
 	auto.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(auto))
+	var ping := CheckButton.new()
+	ping.text = "Pling, wenn ich dran bin"
+	ping_on = bool(Net.load_setting("turn_ping", true))
+	ping.button_pressed = ping_on
+	ping.toggled.connect(func(on):
+		ping_on = on
+		Net.save_setting("turn_ping", on))
+	ping.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(ping))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true
@@ -175,6 +217,42 @@ func _build() -> void:
 	_panel.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	_panel.mouse_exited.connect(func(): Glob.MouseOnUI = false)
 	_end_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+
+	# Oben rechts in der Ecke: Menue wieder einblenden (nur sichtbar, wenn ausgeblendet)
+	_show_button = Button.new()
+	_show_button.text = "☰ Menü"
+	_show_button.tooltip_text = "Seitenmenü einblenden"
+	_show_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_show_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_show_button.position = Vector2(-16, 16)
+	_show_button.visible = false
+	_show_button.pressed.connect(func(): set_panel_hidden(false))
+	_show_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	_show_button.mouse_exited.connect(func(): Glob.MouseOnUI = false)
+	add_child(MenuStyle.touch(_show_button))
+	if bool(Net.load_setting("hud_hidden", false)):
+		_panel.visible = false
+		_show_button.visible = true
+
+	# --- "Du bist dran" (Mitte, blendet sich aus) ---
+	var ncenter := CenterContainer.new()
+	ncenter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ncenter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ncenter)
+	_turn_notice = Label.new()
+	_turn_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_turn_notice.add_theme_font_size_override("font_size", 44)
+	_turn_notice.add_theme_color_override("font_color", MenuStyle.ACCENT)
+	_turn_notice.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_turn_notice.add_theme_constant_override("outline_size", 10)
+	_turn_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_turn_notice.visible = false
+	ncenter.add_child(_turn_notice)
+	_ping = AudioStreamPlayer.new()
+	if ResourceLoader.exists(PING_SOUND):
+		_ping.stream = load(PING_SOUND)
+	_ping.volume_db = -4.0
+	add_child(_ping)
 
 	# --- Pause (LAN: Spieler am Zug hat keine Verbindung) ---
 	_pause_panel = PanelContainer.new()
@@ -461,6 +539,40 @@ func _on_turn_started(player_index: int, state: GameState) -> void:
 	if show:
 		_overlay_label.text = "%s ist dran\nGib das Gerät weiter." % state.current()["name"]
 		_overlay.visible = true
+	if _my_turn_now(state, player_index):
+		notify_my_turn(state.players[player_index]["name"])
+
+
+## Ist jetzt jemand dran, den DIESES Geraet steuert (auch ein Teammitglied),
+## und kein KI-Spieler?
+func _my_turn_now(state: GameState, player_index: int) -> bool:
+	if state.players.size() <= 1 or _end_overlay.visible:
+		return false
+	for i in state.group(player_index):
+		if Net.controls(i) and not Net.is_ai(i):
+			return true
+	return false
+
+
+## Hinweis "Du bist dran" in der Bildschirmmitte + Pling (wenn eingeschaltet).
+func notify_my_turn(player_name: String) -> void:
+	var several := not Net.is_active() or Net.local_player_count() > 1
+	_turn_notice.text = ("%s, du bist dran!" % player_name) if several else "Du bist dran!"
+	_turn_notice.visible = true
+	_turn_notice.modulate.a = 1.0
+	if _notice_tween:
+		_notice_tween.kill()
+	_notice_tween = create_tween()
+	_notice_tween.tween_interval(1.6)
+	_notice_tween.tween_property(_turn_notice, "modulate:a", 0.0, 0.6)
+	_notice_tween.tween_callback(func(): _turn_notice.visible = false)
+	if ping_on and _ping.stream != null:
+		_ping.play()
+
+
+## Fuer Tests: Text des Hinweises ("" = nicht sichtbar).
+func turn_notice_text() -> String:
+	return _turn_notice.text if _turn_notice.visible else ""
 
 
 ## Fund an einem besonderen Ort melden (nur dem, der ihn gemacht hat).
