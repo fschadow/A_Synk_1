@@ -79,14 +79,17 @@ static func list() -> Array:
 			"detail": "%s · Runde %d · %s" % ["LAN" if lobby.get("lan", false) else "Lokal", state.round_number, when.left(16)],
 			"updated": data["updated"],
 			"lan": lobby.get("lan", false),
+			"playable": not MapGen.is_legacy(state.settings.get("map", {})),
 		})
 	out.sort_custom(func(a, b): return a["updated"] > b["updated"])
 	return out
 
 
 static func latest_id() -> String:
-	var l := list()
-	return l[0]["id"] if not l.is_empty() else ""
+	for e in list():
+		if e["playable"]:
+			return e["id"]
+	return ""
 
 
 static func has_any() -> bool:

@@ -62,7 +62,9 @@ const ACT_INVESTIGATE := "investigate"
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
 ## Auftrag abgeben kostet einen Schritt
-const QUEST_STEP_COST := 1
+## Auftrag abgeben kostet eine Aktion (keinen Schritt).
+const QUEST_ACTION_COST := 1
+const NO_ACTIONS := "Keine Aktionen mehr übrig"
 const MAX_PLAYERS := 20
 
 
@@ -170,8 +172,10 @@ static func make_action_at(state: GameState, map: HexMap, objects: WorldObjects,
 			return {"error": "Feld nicht erreichbar"}
 		walk_steps = best["cost"]
 		moves.append(best)
-	if walk_steps + ResourceConfig.ACTION_STEP_COST > me["steps_left"]:
-		return {"error": "Nicht genug Schritte zum Hinlaufen und Abbauen"}
+	if walk_steps > me["steps_left"]:
+		return {"error": "Nicht genug Schritte zum Hinlaufen"}
+	if me["actions_left"] < ResourceConfig.ACTION_COST:
+		return {"error": NO_ACTIONS}
 	var harvest := {"type": TYPE_HARVEST, "player": state.current_player, "round": state.round_number,
 		"action": action, "target": target, "kind": objects.kind(target)}
 	if action == ResourceConfig.ACT_FELL:
@@ -214,8 +218,10 @@ static func make_investigate_at(state: GameState, map: HexMap, objects: WorldObj
 		walk = w["cost"]
 		moves.append(w)
 	var site_cost := Sites.step_cost(state, state.current_player)
-	if walk + site_cost > me["steps_left"]:
-		return {"error": "Nicht genug Schritte zum Hinlaufen und Untersuchen (%d)" % (walk + site_cost)}
+	if walk > me["steps_left"]:
+		return {"error": "Nicht genug Schritte zum Hinlaufen"}
+	if me["actions_left"] < site_cost:
+		return {"error": "Untersuchen braucht %d Aktionen" % site_cost}
 	moves.append({"type": TYPE_INVESTIGATE, "player": state.current_player, "round": state.round_number,
 		"target": id, "kind": objects.kind(id)})
 	return {"moves": moves}
@@ -258,8 +264,8 @@ static func _validate_investigate(state: GameState, move: Dictionary, objects: W
 	var me := state.players[i]
 	if me["pos"] != WorldObjects.id_cell(id):
 		return "Geh zuerst hin"
-	if me["steps_left"] < Sites.step_cost(state, i):
-		return "Untersuchen braucht %d Schritte" % Sites.step_cost(state, i)
+	if me["actions_left"] < Sites.step_cost(state, i):
+		return "Untersuchen braucht %d Aktionen" % Sites.step_cost(state, i)
 	return ""
 
 
@@ -267,7 +273,7 @@ static func _validate_investigate(state: GameState, move: Dictionary, objects: W
 static func _apply_investigate(state: GameState, m: Dictionary) -> void:
 	var i: int = m["player"]
 	var me := state.players[i]
-	me["steps_left"] -= Sites.step_cost(state, i)
+	me["actions_left"] -= Sites.step_cost(state, i)
 	state.sites[m["target"]] = me["id"]
 	Specs.add_xp(me, "per+int", 10)
 	var f := Sites.find(state, m["target"], m["kind"])
@@ -419,8 +425,8 @@ static func _validate_quest(state: GameState, map: HexMap, move: Dictionary, obj
 	for item in q["want"]:
 		if me["inv"][item] < q["want"][item]:
 			return "Dir fehlt noch: %s" % Villages.items_text(q["want"])
-	if me["steps_left"] < QUEST_STEP_COST:
-		return "Abgeben braucht %d Schritt" % QUEST_STEP_COST
+	if me["actions_left"] < QUEST_ACTION_COST:
+		return NO_ACTIONS
 	return ""
 
 
@@ -553,8 +559,8 @@ static func _validate_harvest(state: GameState, map: HexMap, move: Dictionary, o
 		return "Dürre – der Teich ist fast ausgetrocknet"
 	if action == ResourceConfig.ACT_FELL and bool(move.get("regrow", false)) != fell_regrows(state, map, objects, target):
 		return "Nachwachsen passt nicht zur Karte"
-	if me["steps_left"] < ResourceConfig.ACTION_STEP_COST:
-		return "Keine Schritte mehr übrig"
+	if me["actions_left"] < ResourceConfig.ACTION_COST:
+		return NO_ACTIONS
 	if state.is_gone(target):
 		return _nothing_here(action)
 	if action != ResourceConfig.ACT_FELL and state.resource_amount(target, kind) <= 0:
@@ -633,7 +639,7 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			Trade.apply_withdraw(state, m)
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
-			me["steps_left"] -= QUEST_STEP_COST
+			me["actions_left"] -= QUEST_ACTION_COST
 			Specs.add_xp(me, "cha+wil", 3)
 			var q := Villages.quest_by_id(m["quest"])
 			for item in q.get("want", {}):
@@ -649,13 +655,14 @@ static func apply(state: GameState, move: Dictionary) -> void:
 			state.reveal(state.players.size() - 1, _cell(m["pos"]))
 		TYPE_END_TURN:
 			state.players[state.current_player]["steps_left"] = 0
+			state.players[state.current_player]["actions_left"] = 0
 			state.current_player = (state.current_player + 1) % state.players.size()
 			if state.current_player == 0:
 				var length := int(state.settings.get("season_length", 0))
 				if state.season() >= 0 and Terrain.season_for(state.round_number + 1, length) != state.season():
 					Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
 				state.round_number += 1
-			state.players[state.current_player]["steps_left"] = state.move_points(state.current_player)
+			state.refill(state.current_player)
 			# Was der Spieler jetzt (neues Wetter, andere Zuege) sieht, merken.
 			state.reveal(state.current_player, state.players[state.current_player]["pos"])
 	state.history.append(m)
@@ -667,7 +674,7 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 	var me := state.players[m["player"]]
 	var kind: String = m["kind"]
 	var target: String = m["target"]
-	me["steps_left"] -= ResourceConfig.ACTION_STEP_COST
+	me["actions_left"] -= ResourceConfig.ACTION_COST
 	Specs.add_xp(me, "str+dex", 2 if m["action"] == ResourceConfig.ACT_FELL else 1)
 	var y := ResourceConfig.yields(m["action"], kind, state.season())
 	# Sammeln mit Sorte: genau 1 Stueck davon (alte Zuege ohne "item": alles)

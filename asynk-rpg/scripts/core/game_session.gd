@@ -42,9 +42,8 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
-	map = HexMap.from_cells(terrain.get_used_cells() if terrain else [])
+	map = HexMap.from_cells([])
 	objects = WorldObjects.from_layers(terrain, objects_left, objects_right)
-	_add_standard_villages()
 	# Erst starten, wenn alle Figuren/HUDs ihr _ready hinter sich haben.
 	_start.call_deferred()
 
@@ -103,12 +102,13 @@ func _start_lan() -> void:
 	Net.attach(self)
 
 
-## Einstellungen fuer ein neues Spiel aus der Lobby (ohne Lobby: gemalte
-## Karte ohne Jahreszeiten). Ein Seed 0 wird hier einmal ausgewuerfelt, damit
+## Einstellungen fuer ein neues Spiel aus der Lobby (ohne Lobby: kleine
+## generierte Karte ohne Jahreszeiten). Ein Seed 0 wird hier einmal ausgewuerfelt, damit
 ## alle Geraete dieselbe Karte bekommen.
 func new_game_settings() -> Dictionary:
 	if not Net.is_active():
-		return {}
+		# Szene ohne Lobby (Tests/Editor): kleine Karte mit festem Seed.
+		return {"map": {"preset": MapGen.PRESET_CONTINENTS, "size": "small", "seed": 1}}
 	var map_settings: Dictionary = MapGen.default_settings()
 	map_settings.merge(Net.lobby.get("map", {}), true)
 	if int(map_settings.get("seed", 0)) == 0:
@@ -118,11 +118,10 @@ func new_game_settings() -> Dictionary:
 	return s
 
 
-## Karte zu den Einstellungen aufbauen: gemalte Karte der Szene oder
-## generierte Karte (dann map_ready, damit MapPainter sie zeichnet).
+## Generierte Karte zu den Einstellungen aufbauen (dann map_ready, damit MapPainter sie zeichnet).
 func _setup_map(settings: Dictionary) -> void:
 	var map_settings: Dictionary = settings.get("map", {})
-	if not MapGen.is_generated(map_settings):
+	if MapGen.is_legacy(map_settings):
 		return
 	var gen := MapGen.generate(map_settings)
 	map = HexMap.from_types(gen["types"], gen["flow"])
@@ -136,26 +135,6 @@ func _register_villages(s: GameState) -> void:
 	for id in objects.ids():
 		if Villages.is_village(objects.kind(id)):
 			s.villages[id] = objects.kind(id)
-
-
-## Gemalte Standardkarte: ein paar Tier-Doerfer an festen (reproduzierbaren)
-## Stellen auf freien Feldern verteilen.
-func _add_standard_villages() -> void:
-	if map.cell_count() == 0 or start_cells.is_empty():
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2024
-	var placed := Villages.place(map.cells(),
-		func(c): return map.is_land(c) and map.neighbors(c).size() == 6,
-		func(c): return objects.ids_at(c).is_empty(),
-		start_cells[0], GameData.species_order().size(), rng)
-	for id in placed:
-		objects.set_kind(id, placed[id])
-	# Besondere Orte (gemalte Karte kennt nur Wiese: dort Ruinen und Quellen)
-	var sites := Sites.place(map.cells(), func(c): return map.kind_at(c), func(c): return map.is_walkable(c),
-		func(c): return map.is_land(c) and objects.ids_at(c).is_empty(), start_cells[0], rng)
-	for id in sites:
-		objects.set_kind(id, sites[id])
 
 
 ## Kompletten Spielstand uebernehmen (LAN-Start, Wiederbeitritt, Neuabgleich).
@@ -420,8 +399,9 @@ func load_game() -> GameState:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return null
 	var s := GameState.from_json(FileAccess.get_file_as_string(SAVE_PATH))
-	if s == null or s.players.size() != player_names.size():
+	if s == null or s.players.size() != player_names.size() or MapGen.is_legacy(s.settings.get("map", {})):
 		return null
+	_setup_map(s.settings)
 	for p in s.players:
 		if not map.is_walkable(p["pos"]):
 			return null

@@ -42,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 9
+const PROTOCOL := 10
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -371,6 +371,8 @@ func load_local(save_id: String) -> String:
 	var data := SaveStore.read(save_id)
 	if data.is_empty():
 		return "Spielstand ist beschädigt."
+	if _is_legacy_save(data):
+		return LEGACY_SAVE
 	leave()
 	mode = Mode.LOCAL
 	lobby = _normalize_lobby(data["lobby"])
@@ -395,6 +397,8 @@ func host_saved(save_id: String) -> String:
 	var data := SaveStore.read(save_id)
 	if data.is_empty():
 		return "Spielstand ist beschädigt."
+	if _is_legacy_save(data):
+		return LEGACY_SAVE
 	var err := _open_server()
 	if err != "":
 		return err
@@ -446,6 +450,14 @@ func _connect(ip: String) -> WebSocketMultiplayerPeer:
 		return null
 	multiplayer.multiplayer_peer = peer
 	return peer
+
+
+const LEGACY_SAVE := "Dieser Spielstand nutzt die alte Standardkarte und lässt sich nicht mehr laden."
+
+
+static func _is_legacy_save(data: Dictionary) -> bool:
+	var state: GameState = data["state"]
+	return state == null or MapGen.is_legacy(state.settings.get("map", {}))
 
 
 ## Spiel verlassen bzw. beenden (Host: fuer alle).
@@ -627,6 +639,8 @@ func _set_lobby_value(key: String, value: Variant) -> void:
 func can_start() -> bool:
 	if not is_authority() or lobby["running"]:
 		return false
+	if is_host() and not not_ready_names().is_empty():
+		return false
 	return players().size() >= (1 if is_local() else 2) or is_resume()
 
 
@@ -779,7 +793,7 @@ func _new_lobby(lan: bool) -> Dictionary:
 	l["turn_time"] = int(load_setting("turn_time", 0))
 	l["season_length"] = int(load_setting("season_length", DEFAULT_SEASON_LENGTH))
 	var map_settings = load_setting("map", {})
-	l["map"] = map_settings if map_settings is Dictionary else {}
+	l["map"] = map_settings if map_settings is Dictionary and not MapGen.is_legacy(map_settings) else {}
 	var mode := str(load_setting("mode", GameModes.FREI))
 	l["mode"] = mode if GameModes.MODES.has(mode) else GameModes.FREI
 	var opts := GameModes.default_options(l["mode"])

@@ -67,7 +67,7 @@ static func next_moves(state: GameState, map: HexMap, objects: WorldObjects) -> 
 	if not reply.is_empty():
 		return [reply]
 	var steps: int = me["steps_left"]
-	if steps < ResourceConfig.ACTION_STEP_COST:
+	if me["actions_left"] < ResourceConfig.ACTION_COST and steps <= 0:
 		return []
 	# Gesetztes Ziel zuerst (vom Spieler vorgegeben).
 	if me.get("goal") != null:
@@ -76,7 +76,7 @@ static func next_moves(state: GameState, map: HexMap, objects: WorldObjects) -> 
 			return route["moves"]
 	# Felder in Reichweite, naechste zuerst. Zum Abbauen braucht es noch einen Schritt.
 	var cells := map.reachable(me["pos"], state.occupied_cells(state.current_player),
-		steps - ResourceConfig.ACTION_STEP_COST, GameRules.cost_func(state, map))
+		steps, GameRules.cost_func(state, map))
 	var tried := {}
 	for cell in cells:
 		# Objekte auf dem Feld und Gewaesser daneben (Fischen vom Ufer aus).

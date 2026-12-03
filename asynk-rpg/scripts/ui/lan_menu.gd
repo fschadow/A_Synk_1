@@ -308,8 +308,11 @@ func _save_row(entry: Dictionary) -> Control:
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
 	var id: String = entry["id"]
-	MenuStyle.button(row, "Spielen", func(): _load_status.text = Net.load_local(id), 120, 18)
-	if not Net.is_web():
+	if not entry["playable"]:
+		MenuStyle.label(row, "Alte Karte – nicht ladbar", 16, true)
+	else:
+		MenuStyle.button(row, "Spielen", func(): _load_status.text = Net.load_local(id), 120, 18)
+	if not Net.is_web() and entry["playable"]:
 		MenuStyle.button(row, "Im LAN hosten", func(): _host_saved(id), 170, 18)
 	MenuStyle.button(row, "Löschen", func(): _confirm_delete(id, entry["title"]), 110, 18)
 	return box
@@ -373,14 +376,13 @@ func _refresh_lobby() -> void:
 	_limit_option.disabled = fixed
 	_limit_option.select(maxi(0, GameModes.ROUND_LIMITS.find(int(opts["round_limit"]))))
 	_season_option.disabled = fixed or not _seasons_check.button_pressed
-	# Karte nur bei neuen Spielen; die gemalte Standardkarte hat keine Groesse/Seed.
+	# Karte nur bei neuen Spielen.
 	var map_settings := _map_settings()
-	var generated := MapGen.is_generated(map_settings)
 	_preset_option.disabled = not authority or resume
 	_preset_option.select(maxi(0, MapGen.PRESETS.find(map_settings["preset"])))
-	_size_option.disabled = not authority or resume or not generated
+	_size_option.disabled = not authority or resume
 	_size_option.select(maxi(0, MapGen.SIZE_ORDER.find(map_settings["size"])))
-	_seed_edit.editable = authority and not resume and generated
+	_seed_edit.editable = authority and not resume
 	var seed_value := int(map_settings.get("seed", 0))
 	if not _seed_edit.has_focus():
 		_seed_edit.text = str(seed_value) if seed_value != 0 else ""
@@ -388,8 +390,8 @@ func _refresh_lobby() -> void:
 	_start_button.disabled = not Net.can_start()
 	_start_button.text = "Spiel starten" if Net.can_start() or Net.is_local() or resume else "Spiel starten (mind. 2 Spieler)"
 	var waiting := Net.not_ready_names() if Net.is_host() else []
-	if Net.can_start() and not waiting.is_empty():
-		_start_button.text = "Spiel starten (noch nicht bereit: %s)" % ", ".join(waiting)
+	if not waiting.is_empty():
+		_start_button.text = "Warte auf: %s" % ", ".join(waiting)
 	_wait_label.visible = not authority
 	_lobby_back.text = "Zurück" if Net.is_local() else "Lobby verlassen"
 

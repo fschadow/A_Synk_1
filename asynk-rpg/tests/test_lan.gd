@@ -79,6 +79,7 @@ func _host() -> void:
 	check(Net.host_game("Hosti") == "", "Host eroeffnet das Spiel")
 	check(await wait_until(func(): return Net.players().size() == 3, 30.0), "Client + Hotseat-Spieler in der Lobby (3)")
 	check(Net.not_ready_names().size() == 2, "Client-Spieler sind noch nicht bereit")
+	check(not Net.can_start(), "Start gesperrt, solange nicht alle bereit sind")
 	check(await wait_until(func(): return Net.not_ready_names().is_empty(), 15.0), "Client hat 'Bereit' gesetzt")
 	Net.set_turn_time(TURN_TIME)
 	Net.set_map({"preset": "continents", "size": "small", "seed": 123})

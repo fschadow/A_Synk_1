@@ -89,6 +89,7 @@ func _refresh() -> void:
 		t += "%s (%s): %d\n" % [info["name"], info["short"], Attributes.value(c, id)]
 	t += "\n[b]Werte (je aus zwei Attributen)[/b]\n"
 	t += "Bewegung: %d Schritte (END+DEX)\n" % state.move_points(i)
+	t += "Aktionen: %d pro Zug (PER+DEX)\n" % state.action_points(i)
 	t += "Tragen: %d je Rohstoff (STR+END)\n" % state.carry_limit(i)
 	var weather := state.weather()
 	t += "Sicht: %d Felder (PER+INT)%s\n" % [state.sight_range(i),

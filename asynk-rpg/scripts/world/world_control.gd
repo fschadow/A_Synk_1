@@ -290,12 +290,13 @@ func _fell_warning(cell: Vector2i, harvest: Dictionary) -> String:
 
 
 ## Schalter "Zug automatisch beenden": sind alle Schritte des eigenen Spielers
-## verbraucht, endet der Zug von selbst, sobald die Figur angekommen ist.
+## verbraucht und ist keine Aktion mehr moeglich, endet der Zug von selbst,
+## sobald die Figur angekommen ist.
 func _maybe_auto_end(move: Dictionary, state: GameState) -> void:
 	if not Hud.auto_end or move["type"] == GameRules.TYPE_END_TURN:
 		return
 	var player := state.current_player
-	if int(move.get("player", -1)) != player or not Net.controls(player) or state.current()["steps_left"] > 0:
+	if int(move.get("player", -1)) != player or not Net.controls(player) or not _turn_used_up(state):
 		return
 	var token := [state.round_number, player]
 	while _any_unit_moving():
@@ -303,8 +304,23 @@ func _maybe_auto_end(move: Dictionary, state: GameState) -> void:
 	await get_tree().create_timer(0.5).timeout
 	# Inzwischen nichts anderes passiert? (Zug schon beendet, anderer Spieler ...)
 	var now := Session.state
-	if [now.round_number, now.current_player] == token and now.current()["steps_left"] <= 0 and Hud.auto_end:
+	if [now.round_number, now.current_player] == token and _turn_used_up(now) and Hud.auto_end:
 		Session.request_end_turn()
+
+
+## Keine Schritte mehr und keine Aktion mehr hier oder nebenan moeglich?
+func _turn_used_up(state: GameState) -> bool:
+	var me := state.current()
+	if me["steps_left"] > 0:
+		return false
+	if me["actions_left"] <= 0:
+		return true
+	var cells: Array = [me["pos"]] + Session.map.neighbors(me["pos"])
+	for c in cells:
+		for e in GameRules.actions_at(state, Session.map, Session.objects, state.current_player, c):
+			if e["enabled"] and e["action"] != "walk" and e["action"] != "info":
+				return false
+	return true
 
 
 func _any_unit_moving() -> bool:

@@ -19,10 +19,11 @@ const PRESET_ISLANDS := "islands"
 const PRESET_PANGAEA := "pangaea"
 const PRESET_INLAND := "inland"
 const PRESET_COAST := "coast"
-## Reihenfolge in der Lobby. "standard" = die handgemalte Karte der Szene.
-const PRESETS := [PRESET_STANDARD, PRESET_CONTINENTS, PRESET_ISLANDS, PRESET_PANGAEA, PRESET_INLAND, PRESET_COAST]
+## Reihenfolge in der Lobby. "standard" = die fruehere handgemalte Karte, die es
+## nicht mehr gibt (nur noch zum Erkennen alter Spielstaende).
+const PRESETS := [PRESET_CONTINENTS, PRESET_ISLANDS, PRESET_PANGAEA, PRESET_INLAND, PRESET_COAST]
 const PRESET_NAMES := {
-	PRESET_STANDARD: "Standardkarte (gemalt)", PRESET_CONTINENTS: "Kontinente",
+	PRESET_CONTINENTS: "Kontinente",
 	PRESET_ISLANDS: "Inseln", PRESET_PANGAEA: "Pangäa", PRESET_INLAND: "Binnenland mit Seen",
 	PRESET_COAST: "Küste",
 }
@@ -36,11 +37,12 @@ const LEVELS := [[-0.45, Terrain.OCEAN], [-0.26, Terrain.DEEP], [-0.11, Terrain.
 
 
 static func default_settings() -> Dictionary:
-	return {"preset": PRESET_STANDARD, "size": "medium", "seed": 0}
+	return {"preset": PRESET_CONTINENTS, "size": "medium", "seed": 0}
 
 
-static func is_generated(settings: Dictionary) -> bool:
-	return str(settings.get("preset", PRESET_STANDARD)) != PRESET_STANDARD
+## Spielstand auf der frueheren gemalten Standardkarte (nicht mehr ladbar)?
+static func is_legacy(settings: Dictionary) -> bool:
+	return not PRESETS.has(str(settings.get("preset", PRESET_STANDARD)))
 
 
 ## Feld -> ungefaehre Bildschirmposition in "Feldbreiten" (fuer das Rauschen).

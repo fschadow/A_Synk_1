@@ -77,6 +77,7 @@ func _host() -> void:
 	check(await wait_until(func(): return int(Net.player_entry(1)["peer"]) != sub_peer, 20.0), "orig hat Cli zurueck (Vorrang)")
 	check(await wait_until(func(): return Net.players().size() == 3, 15.0), "sub ist als neuer Spieler dazugekommen")
 	check(Net.player_entry(2).get("new", false) and Net.player_entry(2)["name"] == "Neu", "Neuer Spieler 'Neu' in der Lobby")
+	check(await wait_until(func(): return Net.can_start(), 15.0), "Alle sind bereit")
 	Net.start_game()
 	check(await wait_until(func(): return state() != null, 10.0), "Spiel gestartet")
 	if state() == null:
@@ -113,6 +114,7 @@ func _sub() -> void:
 	check(await wait_until(func(): return not Net.controls(1), 25.0), "sub wurde von orig verdraengt")
 	Net.add_local_player("Neu")
 	check(await wait_until(func(): return Net.players().size() == 3 and Net.controls(2), 5.0), "sub ist jetzt 'Neu'")
+	Net.set_ready(2, true)
 	check(await wait_until(func(): return state() != null, 20.0), "sub ist im Spiel")
 	if state() == null:
 		return
@@ -128,6 +130,7 @@ func _orig() -> void:
 	Net.device_id = "test-orig"
 	check(await _join_host("Cli"), "orig: in der Lobby")
 	check(await wait_until(func(): return Net.controls(1), 5.0), "orig hat Cli automatisch zurueck")
+	Net.set_ready(1, true)
 	check(await wait_until(func(): return state() != null, 25.0), "orig ist im Spiel")
 	if state() == null:
 		return

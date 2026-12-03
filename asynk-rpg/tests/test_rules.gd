@@ -168,11 +168,13 @@ func test_harvest() -> void:
 	var m := small_map()
 	var o := small_objects()
 	var s := new_state()
-	# Hinlaufen (1 Schritt) + Sammeln (1 Schritt) am Apfelbaum.
+	s.current()["actions_left"] = 3
+	# Hinlaufen (1 Schritt) + Sammeln (1 Aktion) am Apfelbaum.
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) == "", "Sammeln am Apfelbaum geht")
 	var inv: Dictionary = s.current()["inv"]
 	check(inv[ResourceConfig.AESTE] == 1 and inv[ResourceConfig.OBST] == 1, "Sammeln gibt Ast + Obst")
-	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 2, "Laufen + Sammeln kostet 2 Schritte")
+	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 1 and s.current()["actions_left"] == 2,
+		"Laufen kostet 1 Schritt, Sammeln 1 Aktion")
 	check(s.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Vorrat sinkt auf 2")
 	# Stein abbauen auf demselben Feld (kein Laufen).
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Mine geht")
@@ -182,7 +184,8 @@ func test_harvest() -> void:
 	check(s.current()["inv"][ResourceConfig.HOLZ] == ResourceConfig.FELL_WOOD, "Faellen gibt Holz")
 	check(s.is_gone("1,0,L"), "Baum ist nach dem Faellen weg")
 	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) != "", "Gefaellter Baum: kein Sammeln mehr")
-	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 4, "4 Schritte verbraucht")
+	check(s.current()["steps_left"] == GameRules.STEPS_PER_TURN - 1 and s.current()["actions_left"] == 0, "1 Schritt, 3 Aktionen verbraucht")
+	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == GameRules.NO_ACTIONS, "Ohne Aktionen kein Abbauen")
 	# Falsche Faehigkeit / leeres Feld
 	var s2 := new_state()
 	check(run_action(s2, m, o, Vector2i(0, 1), ResourceConfig.ACT_MINE) != "", "Keine Steine auf der Pfuetze")
@@ -264,7 +267,7 @@ func test_simple_ai() -> void:
 			check(GameRules.validate(s, m, mv, o) == "", "KI-Zug ist gueltig: %s" % mv)
 			check(mv.get("action", "") != ResourceConfig.ACT_FELL, "KI faellt keine Baeume")
 			GameRules.apply(s, mv)
-	check(s.current()["steps_left"] < ResourceConfig.ACTION_STEP_COST, "KI hat ihre Schritte genutzt")
+	check(s.current()["actions_left"] < ResourceConfig.ACTION_COST or s.current()["steps_left"] <= 0, "KI hat ihre Schritte/Aktionen genutzt")
 	var total := 0
 	for item in s.current()["inv"]:
 		total += s.current()["inv"][item]
@@ -422,7 +425,8 @@ func test_villages() -> void:
 	GameRules.apply(s, mv)
 	var inv: Dictionary = s.players[0]["inv"]
 	check(inv[ResourceConfig.AESTE] == 0 and inv[ResourceConfig.OBST] == 2, "Aeste weg, 2 Obst Belohnung")
-	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - GameRules.QUEST_STEP_COST, "Abgeben kostet 1 Schritt")
+	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN and s.players[0]["actions_left"] == s.action_points(0) - GameRules.QUEST_ACTION_COST,
+		"Abgeben kostet 1 Aktion, keinen Schritt")
 	check(Villages.current_quest(s, "village_fuchs", 0)["id"] == "fuchs_2", "Danach der zweite Auftrag")
 	check(GameRules.validate(s, m, mv, o) != "", "Erledigten Auftrag nicht nochmal abgeben")
 	check(GameState.from_json(s.to_json()).players[0]["quests"] == ["fuchs_1"], "Erledigte Auftraege im Spielstand")
@@ -976,7 +980,7 @@ func test_sites() -> void:
 		if n < 2 or n > 3 or big < 6 or big > 9:
 			ok = false
 	check(ok, "Orte: 2-3 je 1600 Felder")
-	var gen := MapGen.generate({"preset": MapGen.PRESET_STANDARD, "size": "small", "seed": 42})
+	var gen := MapGen.generate({"preset": MapGen.PRESET_CONTINENTS, "size": "small", "seed": 42})
 	var placed := []
 	for id in gen["objects"]:
 		if Sites.is_site(gen["objects"][id]):
@@ -1005,7 +1009,8 @@ func test_sites() -> void:
 	var f := Sites.find(s, spring, Sites.SPRING)
 	check(s.players[0]["inv"][ResourceConfig.KRAEUTER] == f["items"][ResourceConfig.KRAEUTER], "Fund im Gepaeck")
 	check(s.sites.get(spring) == s.players[0]["id"], "Ort gehoert dem Finder")
-	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 3 - Sites.STEP_COST, "Untersuchen kostet %d Schritte" % Sites.STEP_COST)
+	check(s.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 3 and s.players[0]["actions_left"] == s.action_points(0) - Sites.STEP_COST,
+		"Untersuchen kostet %d Aktionen" % Sites.STEP_COST)
 	check(Sites.find(s, spring, Sites.SPRING) == f, "Fund ist fest (gleich auf allen Geraeten)")
 	check(GameState.from_json(s.to_json()).sites == s.sites, "Untersuchte Orte ueberleben JSON")
 	GameRules.apply(s, GameRules.make_end_turn(s))
@@ -1241,7 +1246,7 @@ func test_actions_and_collect_item() -> void:
 	var inv: Dictionary = s2.players[0]["inv"]
 	check(inv[ResourceConfig.OBST] == 1 and inv[ResourceConfig.AESTE] == 0, "Sammeln ▸ Obst: genau 1 Obst")
 	check(s2.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == 2, "Bestand -1")
-	check(s2.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 2, "1 Schritt Laufen + 1 Schritt Sammeln")
+	check(s2.players[0]["steps_left"] == GameRules.STEPS_PER_TURN - 1, "1 Schritt Laufen, Sammeln kostet eine Aktion")
 	# Sorte ausserhalb der Saison abgelehnt
 	var bad := {"type": GameRules.TYPE_HARVEST, "player": 0, "round": winter.round_number, "action": ResourceConfig.ACT_COLLECT,
 		"target": "1,0,L", "kind": ResourceConfig.KIND_TREE_APPLE, "item": ResourceConfig.OBST}

@@ -65,7 +65,7 @@ static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0,
 	s.settings = GameModes.migrate(p_settings.duplicate(true))
 	for i in names.size():
 		s.players.append(make_player(i, str(names[i]), start_cells[i], chars[i] if i < chars.size() else {}))
-	s.players[0]["steps_left"] = s.move_points(0)
+	s.refill(0)
 	for i in s.players.size():
 		s.reveal(i, s.players[i]["pos"])
 	return s
@@ -78,6 +78,7 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"name": player_name,
 		"pos": pos,
 		"steps_left": 0,
+		"actions_left": 0,
 		"inv": ResourceConfig.empty_inventory(),
 		"quests": [],
 		"char": Attributes.normalize_char(character),
@@ -127,6 +128,17 @@ func is_explored(i: int, cell: Vector2i) -> bool:
 
 
 ## Schritte pro Zug (END + DEX).
+## Aktionen pro Zug (Sammeln, Faellen, Abgeben, Untersuchen): PER + DEX.
+func action_points(i: int) -> int:
+	return maxi(1, Attributes.effect(players[i]["char"], "actions"))
+
+
+## Zu Beginn eines Zugs: Schritte und Aktionen auffuellen.
+func refill(i: int) -> void:
+	players[i]["steps_left"] = move_points(i)
+	players[i]["actions_left"] = action_points(i)
+
+
 func move_points(i: int) -> int:
 	var bonus := 1 if Specs.level(self, i, Specs.WANDERER) >= 2 else 0
 	return Attributes.move_points(players[i]["char"]) + bonus
@@ -253,6 +265,7 @@ func to_dict() -> Dictionary:
 			"name": p["name"],
 			"pos": [p["pos"].x, p["pos"].y],
 			"steps_left": p["steps_left"],
+			"actions_left": p.get("actions_left", 0),
 			"inv": p["inv"].duplicate(),
 			"quests": p.get("quests", []).duplicate(),
 			"char": p["char"].duplicate(true),
@@ -299,6 +312,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"name": str(p["name"]),
 			"pos": Vector2i(int(p["pos"][0]), int(p["pos"][1])),
 			"steps_left": int(p["steps_left"]),
+			"actions_left": int(p.get("actions_left", -1)),
 			"inv": _read_inventory(p.get("inv", {})),
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"char": Attributes.normalize_char(p.get("char", {})),
@@ -310,6 +324,10 @@ static func from_dict(d: Dictionary) -> GameState:
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
 		})
+	# Aeltere Staende ohne Aktionen: Spieler am Zug bekommt volle Aktionen.
+	for i in s.players.size():
+		if s.players[i]["actions_left"] < 0:
+			s.players[i]["actions_left"] = s.action_points(i) if i == s.current_player else 0
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
 		var r: Dictionary = res[id]

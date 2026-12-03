@@ -18,7 +18,8 @@
 		"move": {"pair": "end+dex", "base": 2, "div": 4, "name": "Bewegung", "unit": "Schritte pro Zug"},
 		"carry": {"pair": "str+end", "base": 4, "div": 1, "name": "Tragen", "unit": "je Rohstoff"},
 		"sight": {"pair": "per+int", "base": 1, "div": 5, "name": "Sicht", "unit": "Felder"},
-		"diplomacy": {"pair": "cha+wil", "base": 0, "div": 1, "name": "Diplomatie", "unit": "Punkte"}
+		"diplomacy": {"pair": "cha+wil", "base": 0, "div": 1, "name": "Diplomatie", "unit": "Punkte"},
+		"actions": {"pair": "per+dex", "base": 1, "div": 5, "name": "Aktionen", "unit": "pro Zug"}
 	},
 	"pairs": {
 		"str+end": {"name": "Belastbarkeit", "text": "Tragekapazität, schwere körperliche Arbeit, Bauen", "effects": ["carry"]},
@@ -32,7 +33,7 @@
 		"end+cha": {"name": "Gastfreundschaft", "text": "Lange Besuche bei Stämmen, Feste", "effects": []},
 		"end+int": {"name": "Überleben", "text": "Wildnis-Wissen, Lager aufschlagen", "effects": []},
 		"end+wil": {"name": "Wetterfestigkeit", "text": "Sturm, Schnee und Hitze trotzen", "effects": []},
-		"per+dex": {"name": "Sammeln", "text": "Gezielt ernten, seltene Pflanzen finden", "effects": []},
+		"per+dex": {"name": "Sammeln", "text": "Gezielt ernten, seltene Pflanzen finden", "effects": ["actions"]},
 		"per+cha": {"name": "Menschenkenntnis", "text": "Stimmungen und Bedürfnisse von Stämmen erkennen", "effects": []},
 		"per+int": {"name": "Erkundung", "text": "Sichtweite, verborgene Orte entdecken, Ruinen analysieren", "effects": ["sight"]},
 		"per+wil": {"name": "Instinkt", "text": "Gefahren vorausahnen", "effects": []},

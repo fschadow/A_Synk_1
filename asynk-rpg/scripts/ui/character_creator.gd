@@ -149,8 +149,8 @@ func _refresh() -> void:
 		row["minus"].disabled = base <= int(Attributes.data()["min"])
 		row["plus"].disabled = base >= int(Attributes.data()["start_max"]) or left <= 0
 	_points.text = "Noch %d Punkte zu verteilen" % left if left != 0 else "Alle Punkte verteilt"
-	_derived.text = "Bewegung %d Schritte (END+DEX) · Tragen %d je Rohstoff (STR+END) · Sicht %d Felder (PER+INT) · Diplomatie ×%.2f (CHA+WIL)" % [
-		Attributes.move_points(_char), Attributes.carry_limit(_char), Attributes.sight_range(_char),
+	_derived.text = "Bewegung %d Schritte (END+DEX) · Aktionen %d (PER+DEX) · Tragen %d je Rohstoff (STR+END) · Sicht %d Felder (PER+INT) · Diplomatie ×%.2f (CHA+WIL)" % [
+		Attributes.move_points(_char), maxi(1, Attributes.effect(_char, "actions")), Attributes.carry_limit(_char), Attributes.sight_range(_char),
 		Attributes.diplomacy_factor(_char)]
 	var lines := []
 	for p in Attributes.all_pairs():

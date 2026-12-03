@@ -12,6 +12,17 @@ func check(cond: bool, what: String) -> void:
 		printerr("FEHLER: ", what)
 
 
+## Feld genau zwei Schritte (je Kosten 1) entfernt.
+func two_steps_away(session: GameSession, s: GameState, from: Vector2i) -> Vector2i:
+	for a in session.map.neighbors(from):
+		if GameRules.step_cost(s, session.map, a) != 1 or s.occupied_cells(0).has(a):
+			continue
+		for b in session.map.neighbors(a):
+			if b != from and not session.map.are_neighbors(from, b) and not s.occupied_cells(0).has(b) 					and GameRules.step_cost(s, session.map, b) == 1:
+				return b
+	return from
+
+
 func _ready() -> void:
 	var world: Node = load("res://scenes/node_2d.tscn").instantiate()
 	var session: GameSession = world.get_node("GameSession")
@@ -35,9 +46,7 @@ func _ready() -> void:
 	check(a1.global_position.distance_to(agent1.cell_to_position(s.players[0]["pos"])) < 0.5, "Figur 1 steht auf ihrem Feld")
 
 	# Spieler 1 zieht 2 Felder, Spieler 2 darf in der Zeit nichts.
-	var target: Vector2i = s.players[0]["pos"] + Vector2i(2, 0)
-	if not session.map.is_walkable(target):
-		target = s.players[0]["pos"] + Vector2i(0, 2)
+	var target := two_steps_away(session, s, s.players[0]["pos"])
 	check(session.request_move_to(target), "Spieler 1 bewegt sich nach %s" % target)
 	check(s.players[0]["steps_left"] == s.move_points(0) - 2, "Spieler 1 hat noch %d Schritte" % (s.move_points(0) - 2))
 	check(not session.submit({"type": "end_turn", "player": 1, "round": 1}), "Spieler 2 darf nicht beenden")
@@ -80,6 +89,18 @@ func _ready() -> void:
 			if not path.is_empty() and path.size() <= s.players[0]["steps_left"] - 1:
 				tree_id = id
 				break
+	if tree_id == "":
+		# Generierte Karte: Figur neben einen Baum stellen.
+		for id in session.objects._kinds:
+			if not ResourceConfig.TREE_KINDS.has(session.objects.kind(id)):
+				continue
+			for n in session.map.neighbors(WorldObjects.id_cell(id)):
+				if session.map.is_walkable(n) and not s.occupied_cells(0).has(n):
+					s.players[0]["pos"] = n
+					tree_id = id
+					break
+			if tree_id != "":
+				break
 	check(tree_id != "", "Baum in Reichweite gefunden")
 	if tree_id != "":
 		var cell := WorldObjects.id_cell(tree_id)
@@ -112,10 +133,10 @@ func _ready() -> void:
 		s.resources.erase(empty_id)
 
 	# --- Tier-Dorf: Grafik, Antippen oeffnet den Dialog, Auftrag abgeben ---
-	check(world.village_view.count() >= 1, "Doerfer auf der Standardkarte (%d)" % world.village_view.count())
+	check(world.village_view.count() >= 1, "Doerfer auf der Karte (%d)" % world.village_view.count())
 	var vid := ""
 	for id in session.objects.ids():
-		if Villages.is_village(session.objects.kind(id)):
+		if Villages.is_village(session.objects.kind(id)) and world.fog.is_fogged(s, WorldObjects.id_cell(id)):
 			vid = id
 			break
 	if vid != "":
@@ -205,6 +226,10 @@ func _ready() -> void:
 	hud._goal_go.pressed.emit()
 	check(s.players[goal_player]["pos"] != p_goal, "Loslaufen bringt die Figur weiter")
 	await get_tree().create_timer(1.5).timeout
+	if s.players[goal_player].get("goal") != null:
+		while s.current_player != goal_player:
+			session.request_end_turn()
+		hud._overlay.visible = false
 	session.request_clear_goal()
 	check(s.players[goal_player].get("goal") == null and not hud._goal_box.visible, "Ziel geloescht")
 
@@ -215,7 +240,8 @@ func _ready() -> void:
 	hud.ring_toggled.emit(true)
 
 	var bar = world.get_node("CanvasLayer/ResourceBar")
-	check(bar._values[ResourceConfig.HOLZ].text == str(ResourceConfig.FELL_WOOD), "Rohstoffleiste zeigt das Holz")
+	var bar_holz: int = s.players[Net.viewer(s)]["inv"][ResourceConfig.HOLZ]
+	check(bar._values[ResourceConfig.HOLZ].text.begins_with(str(bar_holz)), "Rohstoffleiste zeigt das Holz")
 
 	# --- Charakterblatt: Erfahrung, Attributpunkt-Knoepfe ---
 	var cur_me := s.current()
@@ -262,6 +288,7 @@ func _ready() -> void:
 	check(s.current_player == before_player, "Schalter aus: Zug endet nicht von selbst")
 	hud.auto_end = true
 	mover["steps_left"] = 1
+	mover["actions_left"] = 0  # keine Aktion mehr moeglich
 	var back: Vector2i = session.map.neighbors(mover["pos"]).filter(func(c): return GameRules.step_cost(s, session.map, c) == 1 		and not s.occupied_cells(s.current_player).has(c))[0]
 	check(session.request_move_to(back), "Letzten Schritt gehen (Schalter an)")
 	await get_tree().create_timer(1.5).timeout

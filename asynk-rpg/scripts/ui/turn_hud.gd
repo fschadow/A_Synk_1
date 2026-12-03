@@ -146,7 +146,7 @@ func _build() -> void:
 	box.add_child(MenuStyle.touch(ring))
 	var auto := CheckButton.new()
 	auto.text = "Zug automatisch beenden"
-	auto.tooltip_text = "Beendet den Zug von selbst, sobald alle Schritte verbraucht sind."
+	auto.tooltip_text = "Beendet den Zug von selbst, sobald alle Schritte verbraucht sind und keine Aktion mehr geht."
 	auto_end = bool(Net.load_setting("auto_end_turn", false))
 	auto.button_pressed = auto_end
 	auto.toggled.connect(func(on):
@@ -268,10 +268,11 @@ func _refresh(state: GameState) -> void:
 		elif Net.is_ai(state.current_player):
 			who += " (KI)"
 		var next := (state.current_player + 1) % state.players.size()
-		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte · danach: %s" % [
-			state.round_number, who, me["steps_left"], state.players[next]["name"]]
+		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte · %d Aktionen · danach: %s" % [
+			state.round_number, who, me["steps_left"], me["actions_left"], state.players[next]["name"]]
 	else:
-		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte" % [state.round_number, who, me["steps_left"]]
+		_info.text = "Runde %d · %s ist dran\nNoch %d Schritte · %d Aktionen" % [
+			state.round_number, who, me["steps_left"], me["actions_left"]]
 	_end_button.disabled = not Net.controls(state.current_player) or Net.is_paused(state)
 	var offers := Trade.open_to(state, state.current_player).size()
 	_trade_button.text = "Handel (%d neu)" % offers if offers > 0 else "Handel"

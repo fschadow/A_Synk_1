@@ -32,7 +32,8 @@ const ACT_MINE := "mine"        # Steinhaufen abbauen, leer = weg
 const ACT_FISH := "fish"        # an Pfuetzen und Gewaessern fischen, waechst nach
 
 ## Was es kostet, einmal abzubauen (in Schritten).
-const ACTION_STEP_COST := 1
+## Abbauen/Sammeln kostet eine Aktion (Aktionen sind von den Schritten getrennt).
+const ACTION_COST := 1
 
 # --- Objektarten auf der Karte ---
 const KIND_TREE_BLOSSOM := "tree_blossom"
