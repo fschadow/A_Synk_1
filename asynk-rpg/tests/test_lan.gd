@@ -78,6 +78,8 @@ func _host() -> void:
 	Net.device_id = "test-host"
 	check(Net.host_game("Hosti") == "", "Host eroeffnet das Spiel")
 	check(await wait_until(func(): return Net.players().size() == 3, 30.0), "Client + Hotseat-Spieler in der Lobby (3)")
+	check(Net.not_ready_names().size() == 2, "Client-Spieler sind noch nicht bereit")
+	check(await wait_until(func(): return Net.not_ready_names().is_empty(), 15.0), "Client hat 'Bereit' gesetzt")
 	Net.set_turn_time(TURN_TIME)
 	Net.set_map({"preset": "continents", "size": "small", "seed": 123})
 	Net.start_game()
@@ -128,6 +130,12 @@ func _host() -> void:
 		"Client ist zurueck und hat weitergespielt -> Runde 3")
 	var p2 := Net.player_entry(1)
 	check(p2["connected"] and not p2["ai"], "Spieler 2 gehoert wieder dem Client (KI aus)")
+
+	# Verbindung bricht ab (z. B. App minimiert): Client verbindet sich selbst neu.
+	await get_tree().create_timer(1.0).timeout
+	var old_peer := int(p2["peer"])
+	multiplayer.multiplayer_peer.disconnect_peer(old_peer)
+	check(await wait_until(func(): return Net.player_entry(1)["connected"] 			and int(Net.player_entry(1)["peer"]) != old_peer, 30.0), "Client hat sich selbst neu verbunden")
 	print("SUMMARY:", summary(s))
 	check(Net.session.map.cell_count() == 1600 and s.settings["map"]["seed"] == 123, "Generierte Karte (Seed 123)")
 	Net.save_setting("turn_time", 0)  # Testwerte nicht als Voreinstellung stehen lassen
@@ -150,6 +158,9 @@ func _client() -> void:
 	Net.joined.connect(func(): joined[0] = true)
 	check(await wait_until(func(): return joined[0], 10.0), "In der Lobby aufgenommen")
 	Net.add_local_player("Cli2")
+	check(await wait_until(func(): return Net.players().size() == 3, 10.0), "Beide Client-Spieler in der Lobby")
+	Net.set_ready(1, true)
+	Net.set_ready(2, true)
 	check(await wait_until(func(): return state() != null, 30.0), "Spiel gestartet")
 	if state() == null:
 		return
@@ -191,4 +202,10 @@ func _client() -> void:
 	check(s.round_number == 2 and s.current_player == 2, "Stand nach Wiederbeitritt: Runde 2, Spieler 3")
 	check(Net.session.request_end_turn(), "Spieler 3 beendet den Zug")
 	check(await wait_until(func(): return s.round_number == 3, 5.0), "Runde 3")
+	# Host trennt uns: das Spiel bleibt offen, die Verbindung kommt von selbst wieder.
+	var session := Net.session
+	check(await wait_until(func(): return Net.is_reconnecting(), 15.0), "Verbindung weg, verbinde neu")
+	check(await wait_until(func(): return not Net.is_reconnecting() and Net.controls(1), 30.0), "Wieder verbunden")
+	check(Net.session == session and state() != null, "Spiel lief ohne Menue-Umweg weiter")
+	s = state()
 	print("SUMMARY:", summary(s))

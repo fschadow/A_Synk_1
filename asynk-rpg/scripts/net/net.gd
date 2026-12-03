@@ -42,7 +42,7 @@ const PORT := 47000
 const DISCOVERY_PORT := 47001
 const WEB_PORT := 8080
 const MAX_PLAYERS := 20
-const PROTOCOL := 8
+const PROTOCOL := 9
 ## Auswahl fuer die Zugzeit in Sekunden (0 = ohne Zeitlimit).
 const TURN_TIMES := [0, 30, 60, 120, 300]
 ## Auswahl: nach so vielen Runden beginnt die naechste Jahreszeit.
@@ -51,6 +51,9 @@ const DEFAULT_SEASON_LENGTH := 10
 const SETTINGS := "user://settings.cfg"
 const DEVICE_FILE := "user://device_id.txt"
 const CONNECT_TIMEOUT := 8.0
+## Verbindung im Spiel verloren (z. B. App minimiert): so lange neu versuchen.
+const RECONNECT_INTERVAL := 4.0
+const RECONNECT_GIVE_UP := 180.0
 const TLS_KEY := "user://lan_tls.key"
 const TLS_CERT := "user://lan_tls.crt"
 ## Puffer der WebSocket-Verbindung je Richtung. Ein ganzer Spielstand (mit
@@ -82,6 +85,8 @@ var _peer_devices := {}
 var _clock_end_ms := 0
 var _clock_left := 0.0
 var _clock_running := false
+var _reconnecting := false
+var _reconnect_until_ms := 0
 
 
 func _ready() -> void:
@@ -102,12 +107,31 @@ func _ready() -> void:
 		_tls_thread.start(_tls_load_or_create)
 
 
+## Android: nach dem Zurueckholen pruefen, ob die Verbindung noch steht, und
+## den Stand neu holen (waehrend der Pause liefen keine Nachrichten ein).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		_check_connection(true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_check_connection(false)
+
+
 func _exit_tree() -> void:
 	web_server.stop()
 	_wait_tls_thread()
 
 
 # ---------------------------------------------------------------- Abfragen
+
+## Spielversion aus den Projekteinstellungen.
+static func game_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "?"))
+
+
+## Fuer Menue und Lobby: Version und Netz-Protokoll (beides muss im LAN passen).
+static func version_text() -> String:
+	return "Version %s · Netz %d" % [game_version(), PROTOCOL]
+
 
 ## Laeuft das Spiel im Browser?
 static func is_web() -> bool:
@@ -229,6 +253,22 @@ func controls(index: int) -> bool:
 		return true
 	var p := player_entry(index)
 	return not p.is_empty() and int(p["peer"]) == my_peer() and not p["ai"] and p["connected"]
+
+
+## Eigener Spieler fuer Anzeigen und Knoepfe: der Spieler am Zug, wenn dieses
+## Geraet ihn steuert, sonst der erste eigene Spieler (LAN: nie ein fremder).
+func viewer(state: GameState) -> int:
+	if controls(state.current_player):
+		return state.current_player
+	for i in state.players.size():
+		if controls(i):
+			return i
+	return state.current_player
+
+
+## Client: Verbindung zum Host ist weg und wird gerade neu aufgebaut.
+func is_reconnecting() -> bool:
+	return _reconnecting
 
 
 func is_ai(index: int) -> bool:
@@ -382,13 +422,9 @@ func join(ip: String, player_name: String) -> String:
 	ip = ip.strip_edges()
 	if ip == "" or ip.contains(" ") or ip.contains("/"):
 		return "„%s“ ist keine gültige Adresse." % ip
-	var peer := _new_ws_peer()
-	# Browser pruefen das Zertifikat selbst (einmal bestaetigt), Apps nehmen
-	# das selbst signierte Zertifikat des Hosts ungeprueft an.
-	var tls: TLSOptions = null if is_web() else TLSOptions.client_unsafe()
-	if peer.create_client("wss://%s:%d" % [LanDiscovery.url_host(ip), PORT], tls) != OK:
+	var peer := _connect(ip)
+	if peer == null:
 		return "Verbindung zu %s nicht möglich." % ip
-	multiplayer.multiplayer_peer = peer
 	mode = Mode.CLIENT
 	_pending_name = player_name
 	_pending_ip = ip
@@ -401,8 +437,20 @@ func join(ip: String, player_name: String) -> String:
 	return ""
 
 
+func _connect(ip: String) -> WebSocketMultiplayerPeer:
+	var peer := _new_ws_peer()
+	# Browser pruefen das Zertifikat selbst (einmal bestaetigt), Apps nehmen
+	# das selbst signierte Zertifikat des Hosts ungeprueft an.
+	var tls: TLSOptions = null if is_web() else TLSOptions.client_unsafe()
+	if peer.create_client("wss://%s:%d" % [LanDiscovery.url_host(ip), PORT], tls) != OK:
+		return null
+	multiplayer.multiplayer_peer = peer
+	return peer
+
+
 ## Spiel verlassen bzw. beenden (Host: fuer alle).
 func leave() -> void:
+	_reconnecting = false
 	director.detach()
 	discovery.stop_host()
 	web_server.stop()
@@ -592,6 +640,27 @@ func start_game() -> void:
 	_enter_game()
 
 
+## Haken "Bereit" in der LAN-Lobby (nur eigene Spieler).
+func set_ready(index: int, on: bool) -> void:
+	var p := player_entry(index)
+	if p.is_empty() or lobby["running"] or not controls(index):
+		return
+	if is_authority():
+		p["ready"] = on
+		_broadcast_lobby()
+	elif is_client():
+		_req_set_ready.rpc_id(1, index, on)
+
+
+## Spieler an anderen Geraeten, die noch nicht "Bereit" gesetzt haben.
+func not_ready_names() -> Array:
+	var names := []
+	for p in players():
+		if p["connected"] and not p["ai"] and int(p["peer"]) != my_peer() and not p.get("ready", false):
+			names.append(p["name"])
+	return names
+
+
 ## Host: KI fuer einen Spieler ein-/ausschalten.
 func set_ai(index: int, on: bool) -> void:
 	if not is_authority() or player_entry(index).is_empty():
@@ -649,13 +718,17 @@ func detach(s: GameSession) -> void:
 
 ## Client: Zug-Wunsch an den Host schicken.
 func send_moves(moves: Array) -> void:
+	if _reconnecting:
+		if session:
+			session.move_rejected.emit("Keine Verbindung zum Host – verbinde neu …")
+		return
 	if is_client():
 		_req_moves.rpc_id(1, moves)
 
 
 ## Client: eigener Stand passt nicht mehr, ganzen Stand neu holen.
 func request_sync() -> void:
-	if is_client():
+	if is_client() and not _reconnecting:
 		_req_sync.rpc_id(1)
 
 
@@ -727,6 +800,7 @@ func _normalize_lobby(raw: Dictionary) -> Dictionary:
 		p["orig"] = str(p.get("orig", p["device"]))
 		p["peer"] = int(p.get("peer", 0))
 		p["connected"] = bool(p.get("connected", false))
+		p["ready"] = false
 		p["char"] = Attributes.normalize_char(p.get("char", {}))
 		p.erase("new")
 	return l
@@ -754,7 +828,7 @@ func _open_server() -> String:
 
 func _add_player(player_name: String, device: String, peer: int, is_new := false, character := {}) -> void:
 	var p := {"name": player_name.left(20), "device": device, "orig": device, "peer": peer,
-		"ai": false, "connected": true, "char": Attributes.normalize_char(character)}
+		"ai": false, "connected": true, "ready": false, "char": Attributes.normalize_char(character)}
 	if is_new:
 		p["new"] = true
 	players().append(p)
@@ -768,6 +842,7 @@ func _assign(index: int, peer: int, device: String) -> void:
 	p["device"] = device
 	p["connected"] = true
 	p["ai"] = false
+	p["ready"] = false
 
 
 func _remove_player_checked(index: int, sender: int) -> void:
@@ -799,7 +874,7 @@ func _announce_info() -> Dictionary:
 		if int(p["peer"]) == 1:
 			host_name = p["name"]
 			break
-	return {"id": lobby["id"], "proto": PROTOCOL, "host": host_name, "players": players().size(),
+	return {"id": lobby["id"], "proto": PROTOCOL, "version": game_version(), "host": host_name, "players": players().size(),
 		"running": lobby["running"] or is_resume(), "port": PORT}
 
 
@@ -892,15 +967,63 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_connected_to_server() -> void:
+	if _reconnecting:
+		_reconnecting = false
+		status_changed.emit("")
+		lobby_changed.emit()
 	_hello.rpc_id(1, device_id, PROTOCOL, _pending_name)
 
 
 func _on_connection_failed() -> void:
+	if _reconnecting:
+		return  # der naechste Versuch kommt vom Timer
 	_fail("Verbindung fehlgeschlagen." + cert_hint(_pending_ip))
 
 
 func _on_server_disconnected() -> void:
+	if _reconnecting:
+		return
+	if session != null and lobby.get("running", false) and _pending_ip != "":
+		_start_reconnect()
+		return
 	_fail("Verbindung zum Host verloren.")
+
+
+## Client im laufenden Spiel: Verbindung pruefen (resync: Stand neu holen).
+func _check_connection(resync: bool) -> void:
+	if not is_client() or session == null or _reconnecting:
+		return
+	var peer := multiplayer.multiplayer_peer
+	if peer == null or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_start_reconnect()
+	elif resync:
+		request_sync()
+
+
+## Verbindung im Spiel verloren: Spiel offen lassen und neu verbinden. Der Host
+## erkennt das Geraet an der device_id und schickt den aktuellen Stand.
+func _start_reconnect() -> void:
+	_reconnecting = true
+	_reconnect_until_ms = Time.get_ticks_msec() + int(RECONNECT_GIVE_UP * 1000.0)
+	status_changed.emit("Verbindung weg – verbinde neu …")
+	lobby_changed.emit()
+	_try_reconnect.call_deferred()
+
+
+func _try_reconnect() -> void:
+	if not _reconnecting or not is_client():
+		return
+	if Time.get_ticks_msec() > _reconnect_until_ms:
+		_fail("Verbindung zum Host verloren.")
+		return
+	var old := multiplayer.multiplayer_peer
+	if old and not old is OfflineMultiplayerPeer:
+		old.close()
+	var peer := _connect(_pending_ip)
+	get_tree().create_timer(RECONNECT_INTERVAL).timeout.connect(func():
+		if _reconnecting and (peer == null or multiplayer.multiplayer_peer != peer \
+				or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED):
+			_try_reconnect())
 
 
 func _on_host_move_applied(move: Dictionary, _state: GameState) -> void:
@@ -915,7 +1038,7 @@ func _hello(device: String, protocol: int, player_name: String) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if protocol != PROTOCOL:
-		_reject(id, "Andere Spielversion – bitte alle Geräte auf denselben Stand bringen.")
+		_reject(id, "Andere Spielversion (Host: %s) – bitte alle Geräte auf denselben Stand bringen." % version_text())
 		return
 	_peer_devices[id] = {"device": device, "name": player_name}
 	if lobby["running"] or is_resume():
@@ -1000,6 +1123,14 @@ func _req_set_char(index: int, character: Dictionary) -> void:
 	if Attributes.validate_creation(c) == "":
 		p["char"] = c
 		_broadcast_lobby()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _req_set_ready(index: int, on: bool) -> void:
+	if not is_host() or lobby["running"] or not _owned_by(index, multiplayer.get_remote_sender_id()):
+		return
+	players()[index]["ready"] = on
+	_broadcast_lobby()
 
 
 @rpc("any_peer", "call_remote", "reliable")

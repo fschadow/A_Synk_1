@@ -115,6 +115,7 @@ func _build() -> void:
 	MenuStyle.button(ip_row, "Verbinden", func(): _join(_ip_edit.text), 140, 20)
 	_status = _status_label(_find_page)
 	MenuStyle.button(_find_page, "Zurück", _back)
+	_version_label(_find_page)
 
 	# --- Lobby ---
 	_lobby_page = _new_page(pages)
@@ -172,6 +173,7 @@ func _build() -> void:
 	_start_button = MenuStyle.button(_lobby_page, "Spiel starten", func(): Net.start_game())
 	_wait_label = MenuStyle.label(_lobby_page, "Warte, bis der Host das Spiel startet …", 18, true)
 	_lobby_back = MenuStyle.button(_lobby_page, "Zurück", _back)
+	_version_label(_lobby_page)
 
 	# --- Plaetze (laufendes LAN-Spiel) ---
 	_slot_page = _new_page(pages)
@@ -209,6 +211,10 @@ func _new_page(parent: Container) -> VBoxContainer:
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pages.append(page)
 	return page
+
+
+func _version_label(parent: Container) -> void:
+	MenuStyle.label(parent, Net.version_text(), 14, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func _status_label(parent: Container) -> Label:
@@ -320,6 +326,8 @@ func _refresh_found() -> void:
 		var ip: String = h["ip"]
 		var text := "%s  ·  %d Spieler%s" % [info.get("host", "?"), int(info.get("players", 0)),
 			"  ·  läuft" if info.get("running", false) else ""]
+		if int(info.get("proto", 0)) != Net.PROTOCOL:
+			text += "  ·  andere Version (%s)" % str(info.get("version", "alt"))
 		MenuStyle.button(_found_box, text, func(): _join(ip), 360, 22)
 	_found_empty.visible = list.is_empty() and not Net.is_web()
 
@@ -379,6 +387,9 @@ func _refresh_lobby() -> void:
 	_start_button.visible = authority
 	_start_button.disabled = not Net.can_start()
 	_start_button.text = "Spiel starten" if Net.can_start() or Net.is_local() or resume else "Spiel starten (mind. 2 Spieler)"
+	var waiting := Net.not_ready_names() if Net.is_host() else []
+	if Net.can_start() and not waiting.is_empty():
+		_start_button.text = "Spiel starten (noch nicht bereit: %s)" % ", ".join(waiting)
 	_wait_label.visible = not authority
 	_lobby_back.text = "Zurück" if Net.is_local() else "Lobby verlassen"
 
@@ -444,12 +455,22 @@ func _player_row(i: int, p: Dictionary) -> Control:
 		tags.append("Host")
 	if p.get("new", false):
 		tags.append("neu")
+	if Net.is_networked() and not p["ai"] and p["connected"] and int(p["peer"]) != 1 and not mine:
+		tags.append("bereit ✓" if p.get("ready", false) else "nicht bereit")
 	var species := str(GameData.species(str(p.get("char", {}).get("species", ""))).get("name", ""))
 	if species != "":
 		tags.push_front(species)
 	var l := MenuStyle.label(row, "%d. %s%s" % [i + 1, p["name"], "  (%s)" % ", ".join(tags) if not tags.is_empty() else ""], 20)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var idx := i
+	# Bereit-Haken: eigene Spieler an einem Geraet, das nicht der Host ist.
+	if Net.is_client() and mine and not Net.lobby.get("running", false):
+		var ready := CheckBox.new()
+		ready.text = "Bereit"
+		ready.add_theme_font_size_override("font_size", 18)
+		ready.button_pressed = p.get("ready", false)
+		ready.toggled.connect(func(on): Net.set_ready(idx, on))
+		row.add_child(MenuStyle.touch(ready))
 	# Charakter: fuer eigene Spieler (bei geladenen Spielen nur neue)
 	if mine and (not Net.is_resume() or p.get("new", false)):
 		MenuStyle.button(row, "Charakter", func(): _edit_char(idx), 120, 16)

@@ -6,9 +6,9 @@ Godot-Projekt: `asynk-rpg/`. `godot` = `G:\A_Synk_1\godot-console.cmd`. Skills: 
 ## Wo was steht
 - `asynk-rpg/scripts/core/game_rules.gd` Spielregeln · `scripts/net/net.gd` LAN · `scripts/ui/` HUD/Menues
 - Docs nur bei Bedarf: `docs/ROADMAP.md` (Ueberblick) · `docs/roadmap-status.md` (aktueller Stand)
-  · `docs/VORSCHLAEGE.md` (offene Entscheidungen) · `docs/drive-poc.md` (Drive) · `docs/roadmap-plan.md` (lang, alt)
+  · `docs/TODO.md` (Todos/Tagesplan) · `docs/VORSCHLAEGE.md` (offene Entscheidungen) · `docs/drive-poc.md` (Drive) · `docs/roadmap-plan.md` (lang, alt)
 - **Nicht lesen:** `asynk-rpg/scenes/node_2d.tscn` (480 KB Tilemap) – hoechstens greppen.
-  `tests/test_rules.gd` ist 60 KB: nur gezielt per Grep.
+  `tests/test_rules.gd` (75 KB) und `scripts/core/game_rules.gd` (50 KB): nur gezielt per Grep + Read mit offset.
 
 ## Tests (Ausgabe mit `| tail -30` kuerzen)
 - `godot --headless --path asynk-rpg -s res://tests/test_rules.gd`

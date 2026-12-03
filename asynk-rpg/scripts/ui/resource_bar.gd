@@ -78,9 +78,4 @@ func _refresh(state: GameState) -> void:
 
 
 func _shown_player(state: GameState) -> int:
-	if Net.controls(state.current_player):
-		return state.current_player
-	for i in state.players.size():
-		if Net.controls(i):
-			return i
-	return state.current_player
+	return Net.viewer(state)

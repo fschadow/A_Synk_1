@@ -390,6 +390,12 @@ static func _season_message(season: int, winter: int) -> String:
 
 
 func _refresh_pause(state: GameState) -> void:
+	if Net.is_reconnecting():
+		_pause_panel.visible = true
+		_pause_label.text = "Verbindung zum Host weg – verbinde neu …"
+		_wait_button.visible = false
+		_ai_button.visible = false
+		return
 	var paused := Net.is_paused(state)
 	_pause_panel.visible = paused
 	if not paused:

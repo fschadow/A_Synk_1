@@ -73,7 +73,7 @@ func open() -> void:
 
 func _refresh() -> void:
 	var state := _session.state
-	var i := state.current_player
+	var i := Net.viewer(state)
 	var p := state.players[i]
 	var c: Dictionary = p["char"]
 	var key := "%s|%s|%s" % [c["species"], c["fur"], c["cloth"]]

@@ -60,12 +60,7 @@ func set_show_ring(on: bool) -> void:
 ## Fuer wen wird angezeigt? Der Spieler am Zug, wenn dieses Geraet ihn
 ## steuert, sonst der erste eigene Spieler.
 static func viewer(state: GameState) -> int:
-	if Net.controls(state.current_player):
-		return state.current_player
-	for i in state.players.size():
-		if Net.controls(i):
-			return i
-	return state.current_player
+	return Net.viewer(state)
 
 
 func _cell_pos(cell: Vector2i) -> Vector2:

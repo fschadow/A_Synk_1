@@ -265,9 +265,12 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 ## Steht der Spieler am Zug in seinem Lager und meint genau dieses Feld?
 func _at_own_camp(cell: Vector2i) -> bool:
 	var st := Session.state
-	if st == null or not Net.controls(st.current_player):
+	if st == null:
 		return false
-	var me := st.current()
+	var who := Net.viewer(st)
+	if not Net.controls(who):
+		return false
+	var me := st.players[who]
 	return cell == me["camp"] and me["pos"] == me["camp"]
 
 
@@ -331,7 +334,7 @@ func focus_on_player() -> void:
 func _current_player_position() -> Vector2:
 	# Die sichtbare Figur nehmen (laeuft sie gerade, dorthin, wo sie gerade ist).
 	for agent in get_tree().get_nodes_in_group("hex_agents"):
-		if agent.player_index == Session.state.current_player:
+		if agent.player_index == Net.viewer(Session.state):
 			return agent.get_parent().global_position
-	var cell: Vector2i = Session.state.current()["pos"]
+	var cell: Vector2i = Session.state.players[Net.viewer(Session.state)]["pos"]
 	return Session.terrain.to_global(Session.terrain.map_to_local(cell))

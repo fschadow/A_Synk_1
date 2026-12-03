@@ -83,7 +83,10 @@ func _label(text: String, color := Color("2d1d14")) -> void:
 func _refresh() -> void:
 	for c in _rows.get_children():
 		c.queue_free()
-	var me := _session.state.current()
+	var state := _session.state
+	var who := Net.viewer(state)
+	var me := state.players[who]
+	var mine := who == state.current_player and Net.controls(who)
 	for h in ["Rohstoff", "dabei", "im Lager", "", ""]:
 		_label(h, Color("7a5a44"))
 	for item in ResourceConfig.ITEMS:
@@ -93,12 +96,12 @@ func _refresh() -> void:
 		var it: String = item
 		var put := Button.new()
 		put.text = "→ Lager"
-		put.disabled = me["inv"][item] <= 0
+		put.disabled = not mine or me["inv"][item] <= 0
 		put.pressed.connect(func(): _session.request_store(it, 1))
 		_rows.add_child(put)
 		var take := Button.new()
 		take.text = "← holen"
-		take.disabled = me["store"][item] <= 0 or me["inv"][item] >= _session.state.carry_limit(_session.state.current_player)
+		take.disabled = not mine or me["store"][item] <= 0 or me["inv"][item] >= state.carry_limit(who)
 		take.pressed.connect(func(): _session.request_store(it, -1))
 		_rows.add_child(take)
 

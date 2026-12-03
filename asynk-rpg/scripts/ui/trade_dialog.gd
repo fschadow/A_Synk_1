@@ -130,8 +130,8 @@ func open() -> void:
 
 func _refresh() -> void:
 	var state := _session.state
-	var me := state.current_player
-	var mine := Net.controls(me)
+	var me := Net.viewer(state)
+	var mine := me == state.current_player and Net.controls(me)
 	for c in _incoming.get_children():
 		c.queue_free()
 	for o in Trade.open_to(state, me):
@@ -191,7 +191,7 @@ func _refresh() -> void:
 
 func _refresh_maps() -> void:
 	var state := _session.state
-	var me := state.current_player
+	var me := Net.viewer(state)
 	var other: int = _targets[_target.selected] if _target.selected >= 0 and _target.selected < _targets.size() else -1
 	for pair in [[_give_map, me, other], [_want_map, other, me]]:
 		var box: OptionButton = pair[0]

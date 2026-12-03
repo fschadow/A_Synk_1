@@ -57,6 +57,7 @@ func _build() -> void:
 	MenuStyle.button(_main_page, "Einstellungen", _show_settings)
 	if OS.get_name() != "Web":
 		MenuStyle.button(_main_page, "Beenden", func(): get_tree().quit())
+	MenuStyle.label(_main_page, Net.version_text(), 14, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Sieben Knoepfe: etwas flacher, damit alles auf kleine Bildschirme passt.
 	_main_page.add_theme_constant_override("separation", 8)
 	for b in _main_page.get_children():
