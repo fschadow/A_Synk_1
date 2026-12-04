@@ -49,6 +49,8 @@ var _end_label: Label
 var _mode_label: Label
 ## Seitenmenue ausblenden/einblenden (Knopf oben links am Menue / oben rechts in der Ecke).
 var _hide_button: Button
+var _settings_overlay: Control
+var _settings: SettingsPanel
 var _show_button: Button
 ## "Du bist dran": Hinweis in der Bildschirmmitte + Pling (abschaltbar, gespeichert).
 var _turn_notice: Label
@@ -80,7 +82,22 @@ func _on_lobby_changed() -> void:
 
 ## true, solange der Uebergabe-Bildschirm offen ist: dann keine Eingabe in die Welt.
 func is_blocking() -> bool:
-	return _overlay.visible or _end_overlay.visible
+	return _overlay.visible or _end_overlay.visible or _settings_overlay.visible or _settings_overlay.visible
+
+
+## Einstellungen ueber dem Spiel oeffnen (Seitenmenue "Einstellungen").
+func open_settings() -> void:
+	_settings.refresh()
+	_settings_overlay.visible = true
+
+
+func close_settings() -> void:
+	_settings_overlay.visible = false
+	Glob.MouseOnUI = false
+
+
+func is_settings_open() -> bool:
+	return _settings_overlay.visible
 
 
 ## true, wenn der Bildschirmpunkt auf diesem HUD liegt (wichtig fuer Touch,
@@ -108,10 +125,13 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_panel.position = Vector2(-16, 16)
+	_panel.offset_right = -16
+	_panel.offset_left = -16
+	_panel.offset_top = 16
 	add_child(_panel)
 	var box := VBoxContainer.new()
-	_panel.add_child(box)
+	# Auf kleinen Bildschirmen scrollt das Seitenmenue (unten Platz fuer die Leisten).
+	MenuStyle.scroll(_panel, box, Vector2(48, 120))
 	# Oben links: Menue ausblenden
 	var top := HBoxContainer.new()
 	box.add_child(top)
@@ -203,6 +223,11 @@ func _build() -> void:
 		Net.save_setting("turn_ping", on))
 	ping.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(ping))
+	var opts := Button.new()
+	opts.text = "Einstellungen"
+	opts.pressed.connect(open_settings)
+	opts.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(opts))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
 	menu.flat = true
@@ -224,7 +249,9 @@ func _build() -> void:
 	_show_button.tooltip_text = "Seitenmenü einblenden"
 	_show_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_show_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_show_button.position = Vector2(-16, 16)
+	_show_button.offset_right = -16
+	_show_button.offset_left = -16
+	_show_button.offset_top = 16
 	_show_button.visible = false
 	_show_button.pressed.connect(func(): set_panel_hidden(false))
 	_show_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
@@ -280,6 +307,16 @@ func _build() -> void:
 	_ai_button.text = "KI übernimmt"
 	_ai_button.pressed.connect(func(): Net.cast_vote("ai"))
 	buttons.add_child(MenuStyle.touch(_ai_button))
+
+	# --- Einstellungen (ueber dem Spiel) ---
+	_settings_overlay = Control.new()
+	_settings_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.visible = false
+	add_child(_settings_overlay)
+	var spages := MenuStyle.screen(_settings_overlay, Color(0, 0, 0, 0.6))
+	_settings = SettingsPanel.new()
+	spages.add_child(_settings)
+	_settings.closed.connect(close_settings)
 
 	# --- Uebergabe-Bildschirm (Hotseat) ---
 	_overlay = ColorRect.new()

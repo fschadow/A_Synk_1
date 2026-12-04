@@ -10,8 +10,7 @@ var _info_text: Label
 var _continue_button: Button
 var _new_button: Button
 var _load_button: Button
-var _settings_page: VBoxContainer
-var _scale_label: Label
+var _settings_page: SettingsPanel
 
 
 func _ready() -> void:
@@ -72,20 +71,9 @@ func _build() -> void:
 	MenuStyle.button(_info_page, "Zurück", _show_main)
 
 	# --- Einstellungen ---
-	_settings_page = MenuStyle.page(pages, 16)
-	MenuStyle.title(_settings_page, "Einstellungen")
-	MenuStyle.label(_settings_page, "Größe der Oberfläche", 22, true)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	_settings_page.add_child(row)
-	MenuStyle.button(row, "Kleiner", func(): _change_scale(-1), 140, 22)
-	_scale_label = MenuStyle.label(row, "", 26)
-	_scale_label.custom_minimum_size.x = 90
-	_scale_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	MenuStyle.button(row, "Größer", func(): _change_scale(1), 140, 22)
-	MenuStyle.label(_settings_page, "Ton, Sprache und mehr folgen später.", 18, true)
-	MenuStyle.button(_settings_page, "Zurück", _show_main)
+	_settings_page = SettingsPanel.new()
+	pages.add_child(_settings_page)
+	_settings_page.closed.connect(_show_main)
 
 
 ## Zuletzt gespielten Spielstand lokal fortsetzen.
@@ -96,15 +84,10 @@ func _on_continue() -> void:
 
 
 func _show_settings() -> void:
-	_scale_label.text = "%d %%" % roundi(UiScale.user_factor * 100.0)
+	_settings_page.refresh()
 	_main_page.visible = false
 	_settings_page.visible = true
 	_settings_page.get_child(-1).grab_focus()
-
-
-func _change_scale(dir: int) -> void:
-	UiScale.step(dir)
-	_scale_label.text = "%d %%" % roundi(UiScale.user_factor * 100.0)
 
 
 func _show_main() -> void:

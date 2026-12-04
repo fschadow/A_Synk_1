@@ -33,14 +33,12 @@ func _ready() -> void:
 	style.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", style)
 	center.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(520, mini(520, int(get_viewport_rect().size.y) - 60))
-	panel.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(col)
+	col.custom_minimum_size.x = 520
+	# Passt der Inhalt nicht auf den Bildschirm, wird er scrollbar.
+	MenuStyle.scroll(panel, col, Vector2(60, 60), Vector2(0, 520))
 	var title := _text(col, "Teams", Color("5a3b2a"))
 	title.add_theme_font_size_override("font_size", 24)
 	_text(col, "Ein Team zieht gleichzeitig, teilt die Sicht, darf aufs selbe Feld und gewinnt gemeinsam.",

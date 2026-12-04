@@ -379,7 +379,7 @@ func test_terrain_and_seasons() -> void:
 	# Sammeln je Jahreszeit
 	var m := small_map()
 	var o := small_objects()
-	for case in [[1, ResourceConfig.LAUB], [11, ResourceConfig.OBST], [21, ResourceConfig.LAUB], [31, ""]]:
+	for case in [[1, ResourceConfig.OBST], [11, ResourceConfig.OBST], [21, ResourceConfig.LAUB], [31, ""]]:
 		var s := GameState.new_game(["A", "B"], [Vector2i(1, 0), Vector2i(5, 5)], GameRules.STEPS_PER_TURN, "t",
 			{"season_length": 10})
 		s.round_number = case[0]
@@ -394,6 +394,8 @@ func test_terrain_and_seasons() -> void:
 		else:
 			var possible := ResourceConfig.yields(ResourceConfig.ACT_COLLECT, ResourceConfig.KIND_TREE_APPLE, s.season())
 			check(possible.has(case[1]) and possible.has(ResourceConfig.AESTE), "Runde %d: %s moeglich" % [case[0], case[1]])
+			if case[0] == 21:
+				check(not possible.has(ResourceConfig.OBST), "Herbst: kein Obst")
 
 
 ## Karte: Reihe Wiese - Fluss - Wiese, darunter ein See.
@@ -1327,6 +1329,13 @@ func test_actions_and_collect_item() -> void:
 	var fruit := float(cnt.get("obst", 0)) / n
 	check(fruit > 0.7 and fruit < 0.8, "Apfelbaum Sommer ~75 %% Obst (%.2f)" % fruit)
 	check(absf(float(cnt.get("aeste", 0)) - float(cnt.get("laub", 0))) / n < 0.04, "Rest je zur Hälfte Äste/Laub")
+	var spring_fruit := 0
+	var autumn_fruit := 0
+	for i in n:
+		spring_fruit += int(ResourceConfig.roll(ResourceConfig.ACT_COLLECT, ResourceConfig.KIND_TREE_APPLE, ResourceConfig.SEASON_SPRING, rng).get("obst", 0))
+		autumn_fruit += int(ResourceConfig.roll(ResourceConfig.ACT_COLLECT, ResourceConfig.KIND_TREE_APPLE, ResourceConfig.SEASON_AUTUMN, rng).get("obst", 0))
+	check(float(spring_fruit) / n > 0.08 and float(spring_fruit) / n < 0.12, "Apfelbaum Frühling ~10 %% Obst (%.3f)" % (float(spring_fruit) / n))
+	check(autumn_fruit == 0, "Apfelbaum Herbst: kein Obst")
 	var herb := float(cnt.get("kraeuter", 0)) / n
 	var rare := float(cnt.get("selten", 0)) / n
 	check(herb > 0.08 and herb < 0.12, "Kräuter ~10 %% am Baum (%.3f)" % herb)

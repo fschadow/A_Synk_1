@@ -80,16 +80,22 @@ func _run() -> void:
 	# Einstellungen: Groesse der Oberflaeche einstellen (wird gespeichert)
 	var old_scale: float = UiScale.user_factor
 	b["Einstellungen"].pressed.emit()
-	check(b.has("Größer") and b["Größer"].is_visible_in_tree(), "Einstellungsseite nicht sichtbar")
+	check(b.has("+") and b["+"].is_visible_in_tree(), "Einstellungsseite nicht sichtbar")
 	UiScale.set_user_factor(1.0)
-	b["Größer"].pressed.emit()
-	check(is_equal_approx(UiScale.user_factor, 1.15), "Größer -> 115 %")
+	b["+"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 1.05), "+ -> 105 %")
 	var cfg := ConfigFile.new()
 	cfg.load(UiScale.SETTINGS)
-	check(is_equal_approx(float(cfg.get_value("ui", "scale", 0.0)), 1.15), "Stufe in settings.cfg gespeichert")
-	b["Kleiner"].pressed.emit()
-	b["Kleiner"].pressed.emit()
-	check(is_equal_approx(UiScale.user_factor, 0.9), "Kleiner -> 90 %")
+	check(is_equal_approx(float(cfg.get_value("ui", "scale", 0.0)), 1.05), "Stufe in settings.cfg gespeichert")
+	b["−"].pressed.emit()
+	b["−"].pressed.emit()
+	check(is_equal_approx(UiScale.user_factor, 0.95), "− -> 95 %")
+	var slider: HSlider = menu.find_children("*", "HSlider", true, false)[0]
+	check(slider.min_value == 50.0 and slider.max_value == 150.0, "Regler 50–150 %")
+	slider.value = 50.0
+	check(is_equal_approx(UiScale.user_factor, 0.5), "Regler auf 50 %")
+	slider.value = 200.0
+	check(is_equal_approx(UiScale.user_factor, 1.5), "Regler hoechstens 150 %")
 	UiScale.set_user_factor(old_scale)
 	back = _visible_button(menu, "Zurück")
 	if back:

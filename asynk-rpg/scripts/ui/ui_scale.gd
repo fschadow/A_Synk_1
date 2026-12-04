@@ -10,14 +10,17 @@ extends Node
 ## - Browser: 1 Basis-Pixel = 1 CSS-Pixel (der Browser rechnet schon passend)
 ## Damit Menues noch passen, sieht man immer mindestens MIN_SHORT x MIN_LONG
 ## Basis-Pixel; auf sehr kleinen Bildschirmen wird also etwas kleiner skaliert.
-## Dazu kommt die eigene Stufe des Spielers (75–150 %, in settings.cfg).
+## Dazu kommt die eigene Stufe des Spielers (50–150 %, in settings.cfg).
 
 ## Die Karte soll nicht mitwachsen: Kameras multiplizieren ihren Zoom mit
 ## world_factor() und bei Aenderung mit new_world / old_world.
 signal changed(old_world: float, new_world: float)
 
 const SETTINGS := "user://settings.cfg"
-const STEPS := [0.75, 0.9, 1.0, 1.15, 1.3, 1.5]
+## Bereich und Raster der eigenen Stufe (Schieberegler in den Einstellungen).
+const MIN_USER := 0.5
+const MAX_USER := 1.5
+const STEP_USER := 0.05
 ## Mindestens sichtbare Basis-Pixel (kurze / lange Bildschirmseite).
 const MIN_SHORT := 540.0
 const MIN_LONG := 800.0
@@ -32,7 +35,7 @@ var _world := 1.0
 func _ready() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
-	user_factor = clampf(float(cfg.get_value("ui", "scale", 1.0)), STEPS[0], STEPS[-1])
+	user_factor = clampf(float(cfg.get_value("ui", "scale", 1.0)), MIN_USER, MAX_USER)
 	get_tree().root.size_changed.connect(apply)
 	apply()
 
@@ -95,7 +98,7 @@ func world_factor() -> float:
 
 
 func set_user_factor(f: float) -> void:
-	user_factor = clampf(f, STEPS[0], STEPS[-1])
+	user_factor = clampf(snappedf(f, STEP_USER), MIN_USER, MAX_USER)
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
 	cfg.set_value("ui", "scale", user_factor)
@@ -103,9 +106,6 @@ func set_user_factor(f: float) -> void:
 	apply()
 
 
-## Naechste Stufe (dir = +1 groesser, -1 kleiner).
+## Naechste Stufe (dir = +1 groesser, -1 kleiner), je STEP_USER.
 func step(dir: int) -> void:
-	var i := STEPS.find(user_factor)
-	if i < 0:
-		i = STEPS.find(1.0)
-	set_user_factor(STEPS[clampi(i + dir, 0, STEPS.size() - 1)])
+	set_user_factor(user_factor + dir * STEP_USER)

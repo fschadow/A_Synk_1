@@ -40,14 +40,12 @@ func _ready() -> void:
 	style.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", style)
 	center.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(620, mini(600, int(get_viewport_rect().size.y) - 60))
-	panel.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(col)
+	col.custom_minimum_size.x = 620
+	# Passt der Inhalt nicht auf den Bildschirm, wird er scrollbar.
+	MenuStyle.scroll(panel, col, Vector2(60, 60), Vector2(0, 600))
 	_title(col, "Handel mit Spielern", 24)
 	_title(col, "Angebote an dich", 17)
 	_incoming = VBoxContainer.new()

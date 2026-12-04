@@ -98,7 +98,10 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		Glob.go_to_menu()
+		if Hud.is_settings_open():
+			Hud.close_settings()
+		else:
+			Glob.go_to_menu()
 
 
 func _input(event: InputEvent) -> void:

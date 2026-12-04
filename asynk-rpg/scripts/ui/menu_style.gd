@@ -14,9 +14,10 @@ const TEXT_DIM := Color("b9c8bd")
 
 
 ## Vollbild-Hintergrund + zentriertes Panel. Liefert den Container im Panel.
-static func screen(parent: Control) -> VBoxContainer:
+## Passt der Inhalt nicht auf den Bildschirm, wird er scrollbar (AutoScroll).
+static func screen(parent: Control, bg_color := BG_COLOR) -> VBoxContainer:
 	var bg := ColorRect.new()
-	bg.color = BG_COLOR
+	bg.color = bg_color
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	parent.add_child(bg)
 
@@ -33,8 +34,14 @@ static func screen(parent: Control) -> VBoxContainer:
 	center.add_child(panel)
 
 	var pages := VBoxContainer.new()
-	panel.add_child(pages)
+	AutoScroll.wrap(panel, pages, Vector2(96, 96))
 	return pages
+
+
+## Dialog-Panel (Charakter, Handel, Team ...): Inhalt scrollt, wenn er nicht
+## passt. reserve = Platz fuer Panel-Rand und Knoepfe ausserhalb des Inhalts.
+static func scroll(parent: Container, content: Control, reserve := Vector2(80, 140), max_px := Vector2.ZERO) -> AutoScroll:
+	return AutoScroll.wrap(parent, content, reserve, max_px)
 
 
 static func page(parent: Container, separation := 12) -> VBoxContainer:

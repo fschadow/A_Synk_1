@@ -86,6 +86,33 @@ func _ready() -> void:
 		b.add_theme_stylebox_override("disabled", off)
 		b.toggled.connect(func(on_now: bool): if on_now: _select(status))
 	select(Glob.Status.Nothing)
+	get_viewport().size_changed.connect(_fit_bar)
+	_fit_bar()
+
+
+## Leiste an schmale Bildschirme anpassen: erst Abstaende/Rand verkleinern,
+## dann die Knoepfe (mind. 36). Breit genug: wie im Editor gebaut (777 breit).
+func _fit_bar() -> void:
+	var avail := get_viewport_rect().size.x - 16.0
+	var n := _buttons.size()
+	var margin: MarginContainer = _panel.get_child(0)
+	var btn := 50.0
+	var sep := 23
+	var left := 38
+	var right := 20
+	var width := 777.074
+	if width > avail:
+		sep = 4
+		left = 12
+		right = 12
+		btn = clampf(floorf((avail - left - right - sep * (n - 1)) / n), 36.0, 50.0)
+		width = left + right + btn * n + sep * (n - 1)
+	margin.add_theme_constant_override("margin_left", left)
+	margin.add_theme_constant_override("margin_right", right)
+	_row.add_theme_constant_override("separation", sep)
+	for b in _buttons.values():
+		b.custom_minimum_size = Vector2(btn, btn)
+	_panel.custom_minimum_size = Vector2(width, 126.425 if btn >= 50.0 and width > 700.0 else btn + 40.0)
 
 
 func _style(region: Rect2) -> StyleBoxTexture:

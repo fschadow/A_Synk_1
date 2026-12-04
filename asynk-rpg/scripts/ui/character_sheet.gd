@@ -39,7 +39,8 @@ func _ready() -> void:
 	center.add_child(panel)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
-	panel.add_child(row)
+	# Passt der Bogen nicht auf den Bildschirm, wird er scrollbar.
+	MenuStyle.scroll(panel, row, Vector2(60, 60), Vector2(0, 640))
 	_portrait = TextureRect.new()
 	_portrait.custom_minimum_size = Vector2(150, 150)
 	_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -51,8 +52,8 @@ func _ready() -> void:
 	_text = RichTextLabel.new()
 	_text.bbcode_enabled = true
 	_text.fit_content = true
-	_text.scroll_active = true
-	_text.custom_minimum_size = Vector2(440, mini(520, int(get_viewport_rect().size.y) - 120))
+	_text.scroll_active = false
+	_text.custom_minimum_size = Vector2(440, 0)
 	_text.add_theme_color_override("default_color", Color("2d1d14"))
 	col.add_child(_text)
 	_actions = VBoxContainer.new()

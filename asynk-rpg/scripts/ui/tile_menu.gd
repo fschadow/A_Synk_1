@@ -12,6 +12,7 @@ signal chosen(entry: Dictionary, cell: Vector2i)
 var cell := Vector2i.ZERO
 var _box: VBoxContainer
 var _title: Label
+var _scroll: AutoScroll
 
 
 func _ready() -> void:
@@ -24,7 +25,8 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", style)
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 6)
-	add_child(_box)
+	# Viele Eintraege auf kleinem Bildschirm: scrollbar statt abgeschnitten.
+	_scroll = MenuStyle.scroll(self, _box, Vector2(36, 36))
 	_title = Label.new()
 	_title.add_theme_color_override("font_color", MenuStyle.ACCENT)
 	_box.add_child(_title)
@@ -67,6 +69,7 @@ func open(entries: Array, at_cell: Vector2i, screen_pos: Vector2, title: String 
 	# Neben dem Finger oeffnen, aber im Fenster bleiben.
 	size = Vector2.ZERO
 	visible = true
+	_scroll.fit_now()
 	var sz := get_combined_minimum_size()
 	var vp := get_viewport_rect().size
 	var pos := screen_pos + Vector2(16, -16)

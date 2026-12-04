@@ -58,14 +58,12 @@ func _build() -> void:
 	style.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", style)
 	center.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(640, mini(600, int(get_viewport_rect().size.y) - 60))
-	panel.add_child(scroll)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(row)
+	row.custom_minimum_size.x = 640
+	# Passt der Inhalt nicht auf den Bildschirm, wird er scrollbar.
+	MenuStyle.scroll(panel, row, Vector2(60, 60), Vector2(0, 600))
 	_portrait = TextureRect.new()
 	_portrait.custom_minimum_size = Vector2(150, 150)
 	_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN

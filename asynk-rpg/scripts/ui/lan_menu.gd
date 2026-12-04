@@ -201,14 +201,11 @@ func _build() -> void:
 	MenuStyle.button(_load_page, "Zurück", _back)
 
 
-## Seite in einem eigenen Scrollbereich (bis zu 20 Spieler / viele Spielstaende).
+## Seite (bis zu 20 Spieler / viele Spielstaende): scrollt mit dem ganzen
+## Panel (MenuStyle.screen), wenn sie nicht auf den Bildschirm passt.
 func _new_page(parent: Container) -> VBoxContainer:
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(500, mini(640, int(get_viewport_rect().size.y) - 100))
-	parent.add_child(scroll)
-	var page := MenuStyle.page(scroll)
-	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var page := MenuStyle.page(parent)
+	page.custom_minimum_size.x = 500
 	_pages.append(page)
 	return page
 

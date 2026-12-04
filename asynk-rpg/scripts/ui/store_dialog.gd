@@ -34,7 +34,7 @@ func _ready() -> void:
 	center.add_child(panel)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
-	panel.add_child(col)
+	MenuStyle.scroll(panel, col, Vector2(60, 60))
 	var title := Label.new()
 	title.text = "Lager"
 	title.add_theme_font_size_override("font_size", 24)

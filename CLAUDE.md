@@ -12,6 +12,6 @@ Godot-Projekt: `asynk-rpg/`. `godot` = `G:\A_Synk_1\godot-console.cmd`. Skills: 
 
 ## Tests (Ausgabe mit `| tail -30` kuerzen)
 - `godot --headless --path asynk-rpg -s res://tests/test_rules.gd`
-- `godot --headless --path asynk-rpg res://tests/test_hotseat.tscn` (ebenso test_menu)
+- `godot --headless --path asynk-rpg res://tests/test_hotseat.tscn` (ebenso test_menu, test_ui_fit = jede Oberflaeche bei kleinem Bildschirm)
 - LAN: `asynk-rpg/tests/run_lan_test.sh`, `run_lan_resume_test.sh`, `run_lan_team_test.sh`
   (laeuft das Spiel nebenher: `ASYNK_PORT=47100` setzen, sonst ist Port 47000 belegt)
