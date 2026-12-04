@@ -62,16 +62,6 @@ func load_config() -> void:
 						config[k] = str(d[k])
 
 
-## Eigene Zugangsdaten speichern (Einstellungsfeld im Drive-Menue).
-func save_user_config(values: Dictionary) -> void:
-	for k in config:
-		if values.has(k):
-			config[k] = str(values[k]).strip_edges()
-	var f := FileAccess.open(CONFIG_USER, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(config, "\t"))
-
-
 ## Sind API-Key und passende Client-ID eingetragen?
 func is_configured() -> bool:
 	if config["api_key"] == "":
@@ -97,7 +87,7 @@ func logout() -> void:
 ## login_finished. Browser: Google-Knopf wird eingeblendet.
 func start_login() -> void:
 	if not is_configured():
-		login_finished.emit(false, "Google-Zugangsdaten fehlen (siehe Einrichtung).")
+		login_finished.emit(false, "Google Drive ist in dieser Version nicht eingerichtet.")
 		return
 	if OS.has_feature("web"):
 		_web_login()

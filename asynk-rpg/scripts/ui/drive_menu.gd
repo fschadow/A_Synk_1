@@ -21,8 +21,6 @@ var _code_url := ""
 var _name_edit: LineEdit
 var _invite_edit: LineEdit
 var _status: Label
-var _setup_box: GridContainer
-var _setup_edits := {}
 var _wait_info: Label
 var _answer_edit: LineEdit
 var _wait_players: Label
@@ -85,23 +83,6 @@ func build(pages: Container, new_page: Callable, show_page: Callable, show_lobby
 	_status = MenuStyle.label(page, "", 18)
 	_status.add_theme_color_override("font_color", Color(1, 0.75, 0.4))
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	MenuStyle.button(page, "Einrichtung (Google-Zugangsdaten)", func(): _setup_box.visible = not _setup_box.visible, 360, 18)
-	_setup_box = GridContainer.new()
-	_setup_box.columns = 2
-	_setup_box.visible = false
-	_setup_box.add_theme_constant_override("h_separation", 8)
-	page.add_child(_setup_box)
-	for key in ["api_key", "client_id", "client_secret", "web_client_id"]:
-		MenuStyle.label(_setup_box, {"api_key": "API-Schlüssel", "client_id": "Client-ID (Gerät)",
-			"client_secret": "Client-Secret", "web_client_id": "Client-ID (Web)"}[key], 16)
-		var e := LineEdit.new()
-		e.text = Drive.auth.config[key]
-		e.custom_minimum_size.x = 260
-		e.add_theme_font_size_override("font_size", 16)
-		_setup_box.add_child(e)
-		_setup_edits[key] = e
-	MenuStyle.label(_setup_box, "", 16)
-	MenuStyle.button(_setup_box, "Speichern", _save_setup, 160, 16)
 	MenuStyle.button(page, "Zurück", back)
 
 	# --- Warten auf den Host ---
@@ -189,7 +170,7 @@ func refresh() -> void:
 		_account.text = "Testmodus: Dateien liegen in einem Ordner auf diesem PC. So können mehrere Spielfenster am selben Rechner asynchron spielen."
 		_login_button.visible = false
 	elif not Drive.auth.is_configured():
-		_account.text = "Google-Zugangsdaten fehlen. Unter „Einrichtung“ eintragen (siehe docs/drive.md)."
+		_account.text = "Google Drive ist in dieser Version nicht eingerichtet."
 		_login_button.visible = false
 	else:
 		var logged := Drive.auth.is_logged_in()
@@ -246,15 +227,6 @@ func _on_login_finished(ok: bool, message: String) -> void:
 	_status.text = message
 	if is_instance_valid(page):
 		refresh()
-
-
-func _save_setup() -> void:
-	var values := {}
-	for k in _setup_edits:
-		values[k] = _setup_edits[k].text
-	Drive.auth.save_user_config(values)
-	_status.text = "Zugangsdaten gespeichert."
-	refresh()
 
 
 func _on_host() -> void:

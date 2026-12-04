@@ -52,8 +52,8 @@ Drive-Seiten in `test_ui_fit`.
    - OAuth-Client-ID Typ **„Fernseher und Geräte mit eingeschränkter Eingabe“**
      (für PC und Android; liefert Client-ID + Client-Secret).
    - Optional für die Browser-Version: Client-ID Typ „Webanwendung“ mit der eigenen Domain.
-4. Werte in `asynk-rpg/drive_config.json` eintragen (wird mit exportiert) oder im Spiel
-   unter Google Drive → „Einrichtung“ (gilt nur für dieses Gerät).
+4. Werte in `asynk-rpg/drive_config.json` eintragen (wird mit exportiert; im Spiel nicht
+   angezeigt). Zum Testen auf einem Gerät: `user://drive_config.json` überschreibt sie.
 5. Im Spiel: Google Drive → „Mit Google anmelden“. Die App zeigt einen Code und öffnet
    google.com/device; Code eingeben, Zugriff erlauben. Die Anmeldung bleibt gespeichert.
 
