@@ -1497,3 +1497,24 @@ func test_drive_game() -> void:
 	check(b.version(id) != v1 and b.read(id)["a"] == 2, "Lokaler Speicher: neue Version nach Schreiben")
 	check(b.read("gibtsnicht") == null and b.version("gibtsnicht") == "", "Lokaler Speicher: unbekannte ID")
 	DirAccess.remove_absolute(dir.path_join(id + ".json"))
+	# Verschluesselung: Schluessel steht nur im Einladungscode
+	var key := DriveGame.new_key()
+	var code := DriveGame.invite("1AbC_d-9", key)
+	check(DriveGame.split_invite(code) == ["1AbC_d-9", key] and DriveGame.split_invite("abc") == ["abc", ""], "Einladungscode zerlegen")
+	var plain := DriveGame.moves_file("g1", "dev", "Gast", {}, [[0, mv.call(0, 1)]], [1, "h"])
+	var sealed := DriveGame.seal(plain, key)
+	check(not sealed.has("moves") and not JSON.stringify(sealed).contains("Gast") and sealed["kind"] == DriveGame.KIND_MOVES,
+		"Verschluesselt: nur Art/Spiel/Geraet lesbar")
+	var opened = DriveGame.unseal(sealed, key)
+	check(opened is Dictionary and opened["name"] == "Gast" and opened["moves"].size() == 1 and opened["game"] == "g1", "Entschluesseln")
+	check(DriveGame.unseal(sealed, DriveGame.new_key()) == null and DriveGame.unseal(sealed, "") == null, "Falscher/fehlender Schluessel")
+	check(DriveGame.unseal(plain, key) == plain, "Unverschluesselte Datei bleibt lesbar")
+	# Host vertritt einen Abwesenden: seine Zuege gelten, die alten des Gasts verfallen
+	var tk := {
+		"host": {"moves": [[0, mv.call(0, 1)], [1, mv.call(1, 1)], [2, mv.call(2, 1)]]},
+		"gast": {"moves": [[1, {"type": GameRules.TYPE_END_TURN, "player": 1, "round": 9}], [2, mv.call(1, 9)], [5, mv.call(1, 2)]]},
+	}
+	var tm := DriveGame.merge(tk, 0, "host")
+	check(tm["error"] == "" and tm["moves"].size() == 3 and tm["moves"][1][2] == "host", "Host-Zuege gelten")
+	check(tm["overridden"] == {"gast": 1}, "Gast ab Zug 1 verdraengt (auch spaetere)")
+	check(DriveGame.merge(tk, 0)["error"] != "", "Ohne Host-Vorrang: Fehler")

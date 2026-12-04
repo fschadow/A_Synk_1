@@ -31,6 +31,7 @@ var _polling := false
 var _invite_show: LineEdit
 var _answer_in: LineEdit
 var _lobby_status: Label
+var _deadline: OptionButton
 
 
 func build(pages: Container, new_page: Callable, show_page: Callable, show_lobby: Callable,
@@ -144,6 +145,16 @@ func build(pages: Container, new_page: Callable, show_page: Callable, show_lobby
 	_answer_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	MenuStyle.button(add_row, "Einfügen", func(): _answer_in.text = DisplayServer.clipboard_get().strip_edges(), 110, 18)
 	MenuStyle.button(add_row, "Aufnehmen", _on_add_answer, 130, 18)
+	var dl_row := HBoxContainer.new()
+	dl_row.add_theme_constant_override("separation", 8)
+	lobby_box.add_child(dl_row)
+	MenuStyle.label(dl_row, "Frist pro Zug", 18)
+	_deadline = OptionButton.new()
+	for h in Drive.DEADLINES:
+		_deadline.add_item("keine (warten)" if h == 0 else "%d Stunden, dann KI" % h)
+	_deadline.add_theme_font_size_override("font_size", 18)
+	_deadline.item_selected.connect(func(i): Drive.set_deadline(Drive.DEADLINES[i]))
+	dl_row.add_child(_deadline)
 	_lobby_status = MenuStyle.label(lobby_box, "", 17)
 	_lobby_status.add_theme_color_override("font_color", Color(1, 0.75, 0.4))
 	_lobby_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -191,6 +202,7 @@ func refresh() -> void:
 func refresh_lobby() -> void:
 	lobby_box.visible = Drive.is_host()
 	_invite_show.text = Drive.invite_code()
+	_deadline.select(maxi(0, Drive.DEADLINES.find(Drive.deadline_hours())))
 	if Drive.is_host() and _lobby_status.text == "":
 		_lobby_status.text = Drive.start_problem()
 

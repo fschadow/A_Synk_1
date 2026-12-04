@@ -52,6 +52,7 @@ var _hide_button: Button
 var _settings_overlay: Control
 var _drive_label: Label
 var _drive_button: Button
+var _takeover_button: Button
 var _settings: SettingsPanel
 var _show_button: Button
 ## "Du bist dran": Hinweis in der Bildschirmmitte + Pling (abschaltbar, gespeichert).
@@ -238,7 +239,16 @@ func _build() -> void:
 	_drive_button.pressed.connect(func(): Drive.sync_now())
 	_drive_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(_drive_button))
-	Drive.status_changed.connect(func(t: String): _drive_label.text = "Drive: " + t)
+	_takeover_button = Button.new()
+	_takeover_button.text = "KI übernimmt diesen Zug"
+	_takeover_button.tooltip_text = "Der Spieler, der dran ist, meldet sich nicht: die KI spielt seinen Zug."
+	_takeover_button.visible = false
+	_takeover_button.pressed.connect(func(): Drive.take_over())
+	_takeover_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(_takeover_button))
+	Drive.status_changed.connect(func(t: String):
+		_drive_label.text = "Drive: " + t
+		_takeover_button.visible = Drive.can_take_over())
 	var opts := Button.new()
 	opts.text = "Einstellungen"
 	opts.pressed.connect(open_settings)
@@ -398,6 +408,7 @@ func _process(_delta: float) -> void:
 func _refresh(state: GameState) -> void:
 	_drive_label.visible = Drive.is_active()
 	_drive_button.visible = Drive.is_active()
+	_takeover_button.visible = Drive.can_take_over()
 	if Drive.is_active() and _drive_label.text == "":
 		_drive_label.text = "Drive: " + Drive.status
 	var me := state.current()

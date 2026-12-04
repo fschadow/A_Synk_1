@@ -94,6 +94,8 @@ func use_backend(b: DriveBackend) -> void:
 
 func may_run_ai() -> bool:
 	var m := meta()
+	if m.get("role", "") == "host" and int(m.get("takeover", -1)) >= 0:
+		return true
 	return DriveGame.runs_ai(str(m.get("last_device", "")), Net.device_id, int(m.get("applied", 0)),
 		m.get("role", "") == "host")
 
@@ -108,7 +110,12 @@ func start_problem() -> String:
 
 
 func invite_code() -> String:
-	return str(meta().get("game_file", ""))
+	var id := str(meta().get("game_file", ""))
+	return DriveGame.invite(id, str(meta().get("key", ""))) if id != "" else ""
+
+
+func _key() -> String:
+	return str(meta().get("key", ""))
 
 
 func answer_code() -> String:
@@ -139,9 +146,10 @@ func host_new(player_name: String) -> String:
 	Net.start_local(player_name)
 	Net.lobby["turn_time"] = 0
 	Net.lobby["drive"] = {"role": "host", "backend": kind, "game": Net.lobby["id"], "game_file": "",
-		"my_file": "", "files": {}, "applied": 0, "last_device": "", "mine": [], "dirty": false, "started": false}
+		"my_file": "", "files": {}, "applied": 0, "last_device": "", "mine": [], "dirty": false, "started": false,
+		"key": DriveGame.new_key()}
 	_set_status("Spieldatei wird angelegt …")
-	var id: String = await b.create("asynk_%s.json" % Net.lobby["id"], _host_file())
+	var id: String = await b.create("asynk_%s.json" % Net.lobby["id"], DriveGame.seal(_host_file(), _key()))
 	if id == "":
 		Net.leave()
 		return "Spieldatei konnte nicht angelegt werden: " + b.last_error
@@ -162,7 +170,7 @@ func add_answer(code: String) -> String:
 		return "Nur der Host kann vor dem Start Mitspieler aufnehmen."
 	if code == "":
 		return "Bitte den Antwortcode eingeben."
-	var data = await backend().read(code)
+	var data = DriveGame.unseal(await backend().read(code), _key())
 	var err := DriveGame.check_file(data, DriveGame.KIND_MOVES, str(meta()["game"]))
 	if err != "":
 		return err if data != null else "Antwortcode nicht gefunden: " + backend().last_error
@@ -203,9 +211,13 @@ func _on_lobby_changed() -> void:
 ## Spieldatei zu einem Einladungscode lesen: Dictionary oder Fehlertext (String).
 func read_invite(code: String) -> Variant:
 	var b := backend(backend_kind())
-	var data = await b.read(code.strip_edges())
-	if data == null:
+	var parts := DriveGame.split_invite(code)
+	var raw = await b.read(parts[0])
+	if raw == null:
 		return "Einladungscode nicht gefunden: " + b.last_error
+	var data = DriveGame.unseal(raw, parts[1])
+	if data == null:
+		return "Einladungscode unvollständig (Schlüssel fehlt oder falsch)."
 	var err := DriveGame.check_file(data, DriveGame.KIND_GAME)
 	return err if err != "" else data
 
@@ -221,11 +233,12 @@ func join(code: String, player_name: String) -> Dictionary:
 	if game is String:
 		return {"error": game}
 	var gid := str(game["game"])
-	var data := DriveGame.moves_file(gid, Net.device_id, player_name, Net.saved_char(), [], [])
+	var parts := DriveGame.split_invite(code)
+	var data := DriveGame.seal(DriveGame.moves_file(gid, Net.device_id, player_name, Net.saved_char(), [], []), parts[1])
 	var id: String = await b.create("asynk_%s_%s.json" % [gid, Net.device_id.left(8)], data)
 	if id == "":
 		return {"error": "Zugdatei konnte nicht angelegt werden: " + b.last_error}
-	Net.save_setting(JOIN_SETTING, {"game_file": code, "my_file": id, "game": gid, "name": player_name,
+	Net.save_setting(JOIN_SETTING, {"game_file": parts[0], "key": parts[1], "my_file": id, "game": gid, "name": player_name,
 		"backend": kind, "host": str(game.get("name", ""))})
 	return {"code": id}
 
@@ -241,7 +254,7 @@ func join_poll() -> Dictionary:
 	if j.is_empty():
 		return {"state": "error", "text": "Kein Beitritt offen."}
 	var b := backend(str(j.get("backend", backend_kind())))
-	var game = await b.read(str(j["game_file"]))
+	var game = DriveGame.unseal(await b.read(str(j["game_file"])), str(j.get("key", "")))
 	var err := DriveGame.check_file(game, DriveGame.KIND_GAME, str(j["game"]))
 	if err != "":
 		return {"state": "error", "text": err if game != null else "Spieldatei nicht erreichbar: " + b.last_error}
@@ -262,7 +275,7 @@ func join_poll() -> Dictionary:
 	var l := DriveGame.local_lobby(game, Net.device_id)
 	l["drive"] = {"role": "guest", "backend": str(j.get("backend", backend_kind())), "game": str(j["game"]),
 		"game_file": str(j["game_file"]), "my_file": str(j["my_file"]), "files": game.get("files", {}).duplicate(),
-		"applied": 0, "last_device": "", "mine": [], "dirty": false, "started": true}
+		"applied": 0, "last_device": "", "mine": [], "dirty": false, "started": true, "key": str(j.get("key", ""))}
 	cancel_join()
 	_cache.clear()
 	Net.start_drive(l, start)
@@ -321,6 +334,15 @@ func _on_move_applied(_move: Dictionary, _state: GameState) -> void:
 
 
 func _on_turn_started(player: int, state: GameState) -> void:
+	if is_host():
+		var m := meta()
+		# Wann der Host diesen Zug zuerst gesehen hat (fuer die Frist).
+		var seen: Dictionary = m.get("turn_seen", {})
+		if int(seen.get("seq", -1)) != int(m["applied"]):
+			m["turn_seen"] = {"seq": int(m["applied"]), "at": Time.get_unix_time_from_system()}
+		var t := int(m.get("takeover", -1))
+		if t >= 0 and not state.active_players().has(t):
+			_end_takeover()
 	# Zug geht an ein anderes Geraet: sofort hochladen, damit es weitergehen kann.
 	if is_active() and meta().get("dirty", false) and not Net.controls(player) \
 			and not (Net.is_ai(player) and may_run_ai()):
@@ -345,7 +367,13 @@ func _process(delta: float) -> void:
 	_poll_left -= delta
 	if _poll_left <= 0.0:
 		_poll_left = poll_seconds
-		sync_now()
+		_poll()
+
+
+func _poll() -> void:
+	await sync_now()
+	if deadline_passed():
+		take_over()
 
 
 ## Eigene Datei hochladen (wenn sich etwas geaendert hat).
@@ -366,7 +394,7 @@ func _upload() -> bool:
 			m["mine"], m.get("check", []))
 	m["dirty"] = false
 	var b := backend()
-	var ok: bool = await b.write(str(m["my_file"]), data)
+	var ok: bool = await b.write(str(m["my_file"]), DriveGame.seal(data, _key()))
 	_uploading = false
 	if not is_active():
 		return false
@@ -378,6 +406,64 @@ func _upload() -> bool:
 		_session.save_now()
 		_set_status("Zug hochgeladen.")
 	return true
+
+
+# ------------------------------------------------- Frist und KI-Vertretung
+
+## Frist pro Zug in Stunden (0 = keine). Danach laesst der Host die KI den
+## Zug des abwesenden Spielers spielen.
+const DEADLINES := [0, 12, 24, 48, 72]
+
+
+func deadline_hours() -> int:
+	return int(Net.lobby.get("drive_deadline", 0))
+
+
+func set_deadline(hours: int) -> void:
+	if is_host() and not Net.lobby["running"]:
+		Net.lobby["drive_deadline"] = hours
+		Net.lobby_changed.emit()
+
+
+## Wartet das Spiel auf einen anderen Menschen, den der Host vertreten lassen kann?
+func can_take_over() -> bool:
+	if not is_host() or _session == null or _session.state == null or int(meta().get("takeover", -1)) >= 0:
+		return false
+	var p := _session.state.current_player
+	return not Net.controls(p) and not Net.is_ai(p)
+
+
+## Ist die Frist fuer den aktuellen Zug abgelaufen? now = Unix-Zeit (Tests).
+func deadline_passed(now := -1.0) -> bool:
+	if deadline_hours() <= 0 or not can_take_over():
+		return false
+	var seen: Dictionary = meta().get("turn_seen", {})
+	if int(seen.get("seq", -1)) != int(meta()["applied"]):
+		return false
+	if now < 0.0:
+		now = Time.get_unix_time_from_system()
+	return now - float(seen.get("at", now)) >= deadline_hours() * 3600.0
+
+
+## Host: die KI spielt den Zug des Spielers, der dran ist (nur diesen Zug).
+## Zieht der Spieler spaeter doch noch, gelten die Zuege des Hosts; sein Geraet
+## rollt zurueck (siehe _rollback).
+func take_over() -> void:
+	if not can_take_over():
+		return
+	var p := _session.state.current_player
+	meta()["takeover"] = p
+	Net.players()[p]["ai"] = true
+	_set_status("KI übernimmt den Zug von %s." % _session.state.players[p]["name"])
+	Net.lobby_changed.emit()
+
+
+func _end_takeover() -> void:
+	var t := int(meta().get("takeover", -1))
+	meta()["takeover"] = -1
+	if t >= 0 and t < Net.players().size():
+		Net.players()[t]["ai"] = false
+		Net.lobby_changed.emit()
 
 
 ## Fremde Dateien abfragen und neue Zuege nachspielen. Liefert die Zahl der
@@ -410,7 +496,7 @@ func _sync() -> int:
 			return -1
 		var cached: Dictionary = _cache.get(id, {})
 		if cached.get("version", "") != v:
-			var data = await b.read(id)
+			var data = DriveGame.unseal(await b.read(id), _key())
 			if not is_active():
 				return 0
 			if data == null:
@@ -419,7 +505,16 @@ func _sync() -> int:
 			cached = {"version": v, "data": data}
 			_cache[id] = cached
 		contents[device] = cached["data"]
-	var merged := DriveGame.merge(contents, int(m["applied"]))
+	var host_dev := _host_device()
+	if m["role"] != "host" and contents.has(host_dev):
+		var back := _rollback_seq(contents[host_dev])
+		if back >= 0:
+			return _rollback(back, contents, host_dev)
+	# Eigene Zuege mitgeben: beim Host verdraengen sie veraltete Zuege eines
+	# vertretenen Spielers.
+	var all := contents.duplicate()
+	all[Net.device_id] = {"moves": m["mine"]}
+	var merged := DriveGame.merge(all, int(m["applied"]), host_dev)
 	if merged["error"] != "":
 		_set_status("Drive-Fehler: " + merged["error"])
 		return -1
@@ -447,6 +542,66 @@ func _sync() -> int:
 			var who := str(st.players[cur].get("name", "?"))
 			var when := Time.get_time_string_from_system().left(5)
 			_set_status("Warte auf %s … (zuletzt geprüft %s)" % [who, when])
+	return n
+
+
+func _host_device() -> String:
+	var files: Dictionary = meta().get("files", {})
+	for d in files:
+		if str(files[d]) == str(meta().get("game_file", "")):
+			return str(d)
+	return ""
+
+
+## Erste eigene Zugnummer, die der Host anders hat (er hat uns vertreten), sonst -1.
+func _rollback_seq(host_data: Dictionary) -> int:
+	var host := {}
+	for e in host_data.get("moves", []):
+		if e is Array and e.size() >= 2 and e[1] is Dictionary:
+			host[int(e[0])] = GameRules.normalize_move(e[1])
+	var first := -1
+	for e in meta()["mine"]:
+		var seq := int(e[0])
+		if host.has(seq) and host[seq] != GameRules.normalize_move(e[1]) and (first < 0 or seq < first):
+			first = seq
+	return first
+
+
+## Eigene Zuege ab seq verwerfen und den Stand aus Startstand + allen gueltigen
+## Zuegen neu aufbauen (der Host hat diesen Zug inzwischen von der KI spielen lassen).
+func _rollback(seq: int, contents: Dictionary, host_dev: String) -> int:
+	var m := meta()
+	var start = contents[host_dev].get("start")
+	if not start is Dictionary:
+		_set_status("Drive-Fehler: Startstand fehlt.")
+		return -1
+	var kept := []
+	for e in m["mine"]:
+		if int(e[0]) < seq:
+			kept.append(e)
+	m["mine"] = kept
+	var all := contents.duplicate()
+	all[Net.device_id] = {"moves": kept}
+	var merged := DriveGame.merge(all, 0, host_dev)
+	m["applied"] = 0
+	m["last_device"] = ""
+	_remote = true
+	_session.load_state(GameState.from_dict(start))
+	var n := 0
+	for e in merged["moves"]:
+		_remote_device = str(e[2])
+		var err := _session.try_submit(e[1])
+		if err != "":
+			_remote = false
+			_set_status("Drive-Fehler beim Neuaufbau (Zug %d): %s" % [int(e[0]), err])
+			return -1
+		n += 1
+	_remote = false
+	_remote_device = ""
+	m["dirty"] = true
+	_session.update_actor()
+	_session.save_now()
+	_set_status("Frist abgelaufen: dein Zug wurde von der KI gespielt.")
 	return n
 
 

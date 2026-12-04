@@ -137,6 +137,9 @@ func _host() -> void:
 	Net.set_team(1, "A")
 	check(not Net.can_start(), "Teams im Drive-Spiel gesperrt")
 	Net.set_team(1, "")
+	Drive.set_deadline(12)
+	check(Drive.deadline_hours() == 12, "Frist 12 Stunden")
+	check(Drive.invite_code().contains("."), "Einladungscode enthaelt den Schluessel")
 	Net.start_game()
 	check(await wait_until(func(): return state() != null, 10.0), "Host im Spiel")
 	if state() == null:
@@ -154,6 +157,27 @@ func _host() -> void:
 	check(await wait_until(func(): return state().round_number == 3 and state().current_player == 0, 90.0),
 		"Runde 2 fertig (Gast nach Neustart) -> Runde 3")
 	check(not Drive.status.contains("weicht ab"), "Keine Abweichung gemeldet (%s)" % Drive.status)
+	# Runde 3: Hanna zieht; der Gast zieht "heimlich" (Host fragt nicht ab), der
+	# Host laesst trotzdem die KI uebernehmen -> Host-Zuege gelten, Gast rollt zurueck.
+	await get_tree().create_timer(0.5).timeout
+	play_turn("Hanna")
+	await get_tree().create_timer(1.0).timeout  # hochladen
+	Drive.poll_seconds = 1000.0
+	Drive._poll_left = 1000.0
+	_write("host_r3.txt", "1")
+	check(await wait_until(func(): return _read("guest_moved.txt") != "", 60.0), "Gast hat in Runde 3 gezogen")
+	check(state().current_player == 1 and Drive.can_take_over(), "Host kann vertreten (Gast dran)")
+	check(not Drive.deadline_passed(), "Frist noch nicht um")
+	check(Drive.deadline_passed(Time.get_unix_time_from_system() + 13 * 3600), "Nach 13 Stunden ist die Frist um")
+	Drive.take_over()
+	check(await wait_until(func(): return state().round_number == 4 and state().current_player == 0, 30.0),
+		"KI hat fuer den Gast und fuer sich gezogen -> Runde 4")
+	check(not Net.is_ai(1) and int(Drive.meta().get("takeover", -1)) == -1, "Vertretung beendet, Gast wieder Mensch")
+	Drive.poll_seconds = 0.5
+	Drive._poll_left = 0.0
+	await get_tree().create_timer(2.0).timeout
+	check(state().round_number == 4 and state().current_player == 0, "Veraltete Gast-Zuege nicht uebernommen")
+	check(await wait_until(func(): return _read("guest_done.txt") != "", 30.0), "Gast hat zurueckgerollt")
 	await get_tree().create_timer(1.0).timeout
 	_write("state_%s.json" % _role, JSON.stringify(state().to_dict(), "	", true))
 	print("SUMMARY:", summary(state()))
@@ -210,5 +234,26 @@ func _guest() -> void:
 		"Runde 3")
 	await get_tree().create_timer(2.0).timeout
 	check(not Drive.status.contains("weicht ab"), "Keine Abweichung gemeldet (%s)" % Drive.status)
+	# Runde 3: ziehen, aber nicht beenden; der Host vertritt uns inzwischen.
+	check(await wait_until(func(): return _read("host_r3.txt") != "" and state().current_player == 1, 60.0), "Runde 3: Gast dran")
+	await get_tree().create_timer(0.3).timeout
+	var s := state()
+	var moved := false
+	for c in Net.session.map.neighbors(s.current()["pos"]):
+		if not s.occupied_cells(1).has(c) and GameRules.step_cost(s, Net.session.map, c) == 1:
+			moved = Net.session.request_move_to(c)
+			break
+	check(moved, "Gast zieht einen Schritt")
+	await get_tree().create_timer(3.0).timeout  # hochladen
+	_write("guest_moved.txt", "1")
+	check(await wait_until(func(): return state().round_number == 4 and state().current_player == 0, 60.0),
+		"Zurueckgerollt: KI-Zug des Hosts gilt -> Runde 4")
+	var stale := 0
+	for e in Drive.meta()["mine"]:
+		if int(e[1]["round"]) == 3:
+			stale += 1
+	check(stale == 0, "Eigene Zuege aus Runde 3 verworfen")
+	await get_tree().create_timer(2.0).timeout
+	_write("guest_done.txt", "1")
 	_write("state_%s.json" % _role, JSON.stringify(state().to_dict(), "	", true))
 	print("SUMMARY:", summary(state()))

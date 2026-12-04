@@ -19,6 +19,13 @@ Stand 2026-12-04. Hintergrund und Recherche: `drive-poc.md`.
 - KI-Spieler zieht das Gerät, das den Zug an die KI weitergegeben hat (am Anfang der Host).
 - Spielstände landen wie gewohnt unter „Spiel laden“ (Kennzeichen „Drive“) und laufen
   beim Fortsetzen wieder als Drive-Spiel.
+- **Verschlüsselt:** alles außer Dateiart, Spiel- und Geräte-Kennung ist mit AES-256
+  verschlüsselt. Der Schlüssel steht nur im Einladungscode (`<Datei-ID>.<Schlüssel>`).
+- **Frist pro Zug** (Lobby: keine / 12 / 24 / 48 / 72 Stunden): meldet sich der Spieler,
+  der dran ist, nicht, lässt der Host die KI diesen einen Zug spielen (automatisch nach
+  Fristende oder sofort per „KI übernimmt diesen Zug“ im Seitenmenü). Zieht der Spieler
+  doch noch, gelten die Züge des Hosts; sein Gerät verwirft die eigenen und baut den
+  Stand aus Startstand + allen gültigen Zügen neu auf.
 - **Testmodus ohne Google:** Speicher „Lokaler Testordner“ (Ordner `user://drive_local`).
   Zwei Spielfenster am selben PC können so gegeneinander spielen.
 
@@ -55,9 +62,10 @@ Drive-Seiten in `test_ui_fit`.
 - Godot 4.7.2 stürzte ab, wenn nach einer `await`-Kette ein Ausdruck wie
   `_session.state.current()["name"]` über zwei Zeilen im Format-Array stand; in
   `drive_sync.gd` deshalb erst in Variablen zerlegt.
-- Keine Teams im Drive-Spiel (Team-Züge laufen gleichzeitig, das passt nicht zur
-  fortlaufenden Zugnummer). Keine Zugzeit.
+- Keine Teams im Drive-Spiel: Team-Mitglieder ziehen gleichzeitig, das passt nicht zur
+  fortlaufenden Zugnummer. Lösung bräuchte eine Regel-Entscheidung (z. B. Team zieht im
+  Drive-Spiel nacheinander).
 - Codes werden von Hand geschickt (Messenger). Spätere Verbesserung: Push über kleinen Dienst.
-- Spieler, der nicht mehr zieht, hält das Spiel an (noch kein „KI übernimmt“ im Drive-Spiel).
 - Browser: Token gilt eine Stunde, danach neu anmelden.
-- Wer einen Code kennt, kann die Datei lesen (lange zufällige ID; Inhalte unverschlüsselt).
+- Codes per Hand: `drive.file` erlaubt der App nur eigene Dateien; ohne kleinen Dienst
+  (Relay/Push) gibt es keinen Weg, den Antwortcode automatisch zum Host zu bringen.
