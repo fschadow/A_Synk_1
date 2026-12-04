@@ -26,6 +26,9 @@ Stand 2026-12-04. Hintergrund und Recherche: `drive-poc.md`.
   Fristende oder sofort per „KI übernimmt diesen Zug“ im Seitenmenü). Zieht der Spieler
   doch noch, gelten die Züge des Hosts; sein Gerät verwirft die eigenen und baut den
   Stand aus Startstand + allen gültigen Zügen neu auf.
+- **Teams:** im Drive-Spiel ziehen die Mitglieder eines Team-Zugs nacheinander (immer das
+  erste, das seinen Teil noch nicht beendet hat), sonst gäbe es zwei Züge mit derselben
+  Nummer. Regeln sonst unverändert. Test: `ASYNK_DRIVE_TEAM=1 tests/run_drive_test.sh`.
 - **Testmodus ohne Google:** Speicher „Lokaler Testordner“ (Ordner `user://drive_local`).
   Zwei Spielfenster am selben PC können so gegeneinander spielen.
 
@@ -62,9 +65,6 @@ Drive-Seiten in `test_ui_fit`.
 - Godot 4.7.2 stürzte ab, wenn nach einer `await`-Kette ein Ausdruck wie
   `_session.state.current()["name"]` über zwei Zeilen im Format-Array stand; in
   `drive_sync.gd` deshalb erst in Variablen zerlegt.
-- Keine Teams im Drive-Spiel: Team-Mitglieder ziehen gleichzeitig, das passt nicht zur
-  fortlaufenden Zugnummer. Lösung bräuchte eine Regel-Entscheidung (z. B. Team zieht im
-  Drive-Spiel nacheinander).
 - Codes werden von Hand geschickt (Messenger). Spätere Verbesserung: Push über kleinen Dienst.
 - Browser: Token gilt eine Stunde, danach neu anmelden.
 - Codes per Hand: `drive.file` erlaubt der App nur eigene Dateien; ohne kleinen Dienst

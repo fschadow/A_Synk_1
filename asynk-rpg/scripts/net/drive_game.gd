@@ -149,11 +149,16 @@ static func runs_ai(last_device: String, my_device: String, applied: int, is_hos
 	return last_device == my_device
 
 
+## Team-Zug im Drive-Spiel: Mitglieder ziehen nacheinander (immer nur ein
+## Geraet am Zug, sonst gaebe es zwei Zuege mit derselben Nummer). Dran ist das
+## erste Mitglied, das seinen Teil noch nicht beendet hat.
+static func drive_actor(state: GameState) -> int:
+	var act := state.active_players()
+	return act[0] if not act.is_empty() else state.turn_player
+
+
 ## Warum ein Drive-Spiel (noch) nicht starten kann ("" = kann starten).
 static func start_problem(lobby: Dictionary) -> String:
-	for p in lobby.get("players", []):
-		if str(p.get("team", "")) != "":
-			return "Teams gibt es im Drive-Spiel noch nicht."
 	if lobby.get("players", []).size() < 2:
 		return "Mindestens 2 Spieler."
 	return ""

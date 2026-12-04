@@ -337,6 +337,9 @@ func _may_act() -> bool:
 	if not state.is_active(state.current_player):
 		move_rejected.emit("Du bist fertig – warte auf dein Team")
 		return false
+	if not Drive.may_act(state, state.current_player):
+		move_rejected.emit("Team zieht nacheinander – %s ist zuerst dran" % state.players[DriveGame.drive_actor(state)]["name"])
+		return false
 	return true
 
 

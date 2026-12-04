@@ -41,6 +41,10 @@ func _ready() -> void:
 		Drive.use_backend(DriveLocalBackend.new(_dir))
 	if _dir == "":
 		check(false, "ASYNK_DRIVE_DIR fehlt")
+	elif OS.get_environment("ASYNK_DRIVE_TEAM") != "" and _role == "host":
+		await _host_team()
+	elif OS.get_environment("ASYNK_DRIVE_TEAM") != "" and _role == "guest":
+		await _guest_team()
 	elif _role == "host":
 		await _host()
 	elif _role == "guest":
@@ -99,7 +103,7 @@ func _read(file: String) -> String:
 
 
 func summary(s: GameState) -> String:
-	var parts := ["r%d c%d h%d" % [s.round_number, s.current_player, s.history.size()]]
+	var parts := ["r%d t%d h%d" % [s.round_number, s.turn_player, s.history.size()]]
 	for p in s.players:
 		parts.append("%s@%s s%d" % [p["name"], p["pos"], p["steps_left"]])
 	return " | ".join(parts) + " | " + DriveGame.state_hash(s)
@@ -134,9 +138,6 @@ func _host() -> void:
 	Net.set_map({"preset": "continents", "size": "small", "seed": 77})
 	check(Net.players().size() == 3 and Net.controls(0) and not Net.controls(1), "Lobby: Hanna (hier), Gast (fern), KI")
 	check(Net.can_start(), "Start moeglich")
-	Net.set_team(1, "A")
-	check(not Net.can_start(), "Teams im Drive-Spiel gesperrt")
-	Net.set_team(1, "")
 	Drive.set_deadline(12)
 	check(Drive.deadline_hours() == 12, "Frist 12 Stunden")
 	check(Drive.invite_code().contains("."), "Einladungscode enthaelt den Schluessel")
@@ -256,4 +257,75 @@ func _guest() -> void:
 	await get_tree().create_timer(2.0).timeout
 	_write("guest_done.txt", "1")
 	_write("state_%s.json" % _role, JSON.stringify(state().to_dict(), "	", true))
+	print("SUMMARY:", summary(state()))
+
+
+# ------------------------------------------------------------ Team (nacheinander)
+## ASYNK_DRIVE_TEAM=1: Hanna (Host) und Gast in Team A, dazu eine KI. Im Team-Zug
+## zieht zuerst Hanna, dann der Gast; erst danach die KI (auf dem Geraet des Gasts).
+
+func _team_turn_done(who: String) -> void:
+	var s := state()
+	for c in Net.session.map.neighbors(s.current()["pos"]):
+		if not s.occupied_cells(s.current_player).has(c) and GameRules.step_cost(s, Net.session.map, c) == 1:
+			Net.session.request_move_to(c)
+			break
+	check(Net.session.request_end_turn(), "%s beendet seinen Teil (Runde %d)" % [who, s.round_number])
+
+
+func _host_team() -> void:
+	Net.device_id = "dev-host"
+	check(await Drive.host_new("Hanna") == "", "Host eroeffnet")
+	_write("invite.txt", Drive.invite_code())
+	check(await wait_until(func(): return _read("answer.txt") != "", 30.0), "Antwortcode")
+	check(await Drive.add_answer(_read("answer.txt")) == "", "Gast aufgenommen")
+	Net.add_ai_player()
+	Net.set_map({"preset": "continents", "size": "small", "seed": 78})
+	Net.set_team(0, "A")
+	Net.set_team(1, "A")
+	check(Net.can_start(), "Team-Spiel kann starten")
+	Net.start_game()
+	check(await wait_until(func(): return state() != null, 10.0), "Host im Spiel")
+	if state() == null:
+		return
+	check(Array(state().group(0)) == [0, 1], "Hanna und Gast im Team")
+	await get_tree().create_timer(0.5).timeout
+	for r in [1, 2]:
+		check(await wait_until(func(): return state().round_number == r and DriveGame.drive_actor(state()) == 0, 60.0),
+			"Runde %d: Hanna zuerst" % r)
+		_team_turn_done("Hanna")
+		check(not Net.session.request_end_turn(), "Hanna ist fertig, darf nicht nochmal")
+	check(await wait_until(func(): return state().round_number == 3 and DriveGame.drive_actor(state()) == 0, 60.0),
+		"Gast und KI fertig -> Runde 3")
+	await get_tree().create_timer(1.0).timeout
+	print("SUMMARY:", summary(state()))
+
+
+func _guest_team() -> void:
+	Net.device_id = "dev-guest"
+	check(await wait_until(func(): return _read("invite.txt") != "", 30.0), "Einladungscode")
+	var res := await Drive.join(_read("invite.txt"), "Gast")
+	if not res.has("code"):
+		check(false, "Beitritt")
+		return
+	_write("answer.txt", res["code"])
+	var end := Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < end and state() == null:
+		var r := await Drive.join_poll()
+		if r["state"] == "started":
+			break
+		await get_tree().create_timer(0.3).timeout
+	check(await wait_until(func(): return state() != null, 10.0), "Gast im Spiel")
+	if state() == null:
+		return
+	check(state().active_players().has(1), "Team-Zug: Gast gehoert zum aktiven Team")
+	check(not Net.session.request_end_turn(), "Gast muss warten, bis Hanna fertig ist")
+	for r in [1, 2]:
+		check(await wait_until(func(): return state().round_number == r and DriveGame.drive_actor(state()) == 1, 60.0),
+			"Runde %d: Hanna fertig, Gast dran" % r)
+		await get_tree().create_timer(0.3).timeout
+		_team_turn_done("Gast")
+	check(await wait_until(func(): return state().round_number == 3 and DriveGame.drive_actor(state()) == 0, 60.0),
+		"KI hat gezogen -> Runde 3")
+	await get_tree().create_timer(2.0).timeout
 	print("SUMMARY:", summary(state()))

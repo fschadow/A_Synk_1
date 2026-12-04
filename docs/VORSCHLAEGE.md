@@ -98,7 +98,7 @@ Lieber neutral: *Wildlinge* (verwilderte Geister), *Schattenwesen aus Ruinen*, S
 - Benachrichtigung: zuerst „aktualisieren“-Knopf, später Push über einen kleinen Dienst.
 - Später: Server mit derselben Spiellogik (JSON-Daten liegen dafür schon vor).
 
-**Stand 2026-12-04:** umgesetzt (reihum, eine Datei pro Gerät, Codes per Hand), siehe `drive.md`. Offen: Test mit echtem Google-Konto, Teams, „KI übernimmt“ bei Abwesenden, Push.
+**Stand 2026-12-04:** umgesetzt (reihum, eine Datei pro Gerät, Codes per Hand), siehe `drive.md`. Seit 9b8a5d4 auch verschlüsselt, Frist + KI-Vertretung, Teams nacheinander. Offen: Test mit echtem Google-Konto, Push.
 **Aufwand:** mittel (OAuth/Drive-Anbindung ist der aufwendigste Teil; ein Platzhalter existiert).
 
 ## 7. Browser-Version

@@ -114,8 +114,11 @@ func _ai_still_on(token: int) -> bool:
 ## Erster Spieler, der gerade ziehen darf und von der KI gespielt wird.
 func _next_ai(state: GameState) -> int:
 	# Drive: nur das Geraet, das den Zug an die KI weitergegeben hat.
-	if Drive.is_active() and not Drive.may_run_ai():
-		return -1
+	if Drive.is_active():
+		# Drive: nur das Geraet, das den Zug weitergegeben hat, und im Team-Zug
+		# nur, wenn die KI als Naechste dran ist (nacheinander).
+		var first := DriveGame.drive_actor(state)
+		return first if Drive.may_run_ai() and Net.is_ai(first) and state.active_players().has(first) else -1
 	for i in state.active_players():
 		if Net.is_ai(i):
 			return i

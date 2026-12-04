@@ -100,6 +100,11 @@ func may_run_ai() -> bool:
 		m.get("role", "") == "host")
 
 
+## Darf player jetzt ziehen? (Team-Zug nacheinander, siehe DriveGame.drive_actor)
+func may_act(state: GameState, player: int) -> bool:
+	return not is_active() or DriveGame.drive_actor(state) == player
+
+
 func can_start() -> bool:
 	return is_host() and not Net.lobby["running"] and DriveGame.start_problem(Net.lobby) == "" \
 		and str(meta().get("game_file", "")) != ""
@@ -325,12 +330,19 @@ func _on_move_accepted(move: Dictionary) -> void:
 		_upload_left = UPLOAD_DELAY
 
 
-func _on_move_applied(_move: Dictionary, _state: GameState) -> void:
+func _on_move_applied(_move: Dictionary, state: GameState) -> void:
 	if not is_active():
 		return
 	var m := meta()
 	m["applied"] = int(m["applied"]) + 1
 	m["last_device"] = _remote_device if _remote else Net.device_id
+	# Team-Zug: naechstes Mitglied auf einem anderen Geraet -> gleich hochladen.
+	if not _remote and m.get("dirty", false) and not Net.controls(DriveGame.drive_actor(state)):
+		_upload_left = 0.0
+	if is_host():
+		var t := int(m.get("takeover", -1))
+		if t >= 0 and not state.active_players().has(t):
+			_end_takeover()
 
 
 func _on_turn_started(player: int, state: GameState) -> void:
@@ -347,8 +359,9 @@ func _on_turn_started(player: int, state: GameState) -> void:
 	if is_active() and meta().get("dirty", false) and not Net.controls(player) \
 			and not (Net.is_ai(player) and may_run_ai()):
 		_upload_left = 0.0
-	if is_active() and not Net.controls(state.current_player) and not Net.is_ai(state.current_player):
-		_set_status("Warte auf %s …" % state.players[player]["name"])
+	var who := DriveGame.drive_actor(state) if is_active() else player
+	if is_active() and not Net.controls(who) and not Net.is_ai(who):
+		_set_status("Warte auf %s …" % state.players[who]["name"])
 
 
 func _process(delta: float) -> void:
@@ -429,7 +442,7 @@ func set_deadline(hours: int) -> void:
 func can_take_over() -> bool:
 	if not is_host() or _session == null or _session.state == null or int(meta().get("takeover", -1)) >= 0:
 		return false
-	var p := _session.state.current_player
+	var p := DriveGame.drive_actor(_session.state)
 	return not Net.controls(p) and not Net.is_ai(p)
 
 
@@ -451,7 +464,7 @@ func deadline_passed(now := -1.0) -> bool:
 func take_over() -> void:
 	if not can_take_over():
 		return
-	var p := _session.state.current_player
+	var p := DriveGame.drive_actor(_session.state)
 	meta()["takeover"] = p
 	Net.players()[p]["ai"] = true
 	_set_status("KI übernimmt den Zug von %s." % _session.state.players[p]["name"])
@@ -537,7 +550,7 @@ func _sync() -> int:
 		_set_status("%d neue Züge geladen." % n)
 	else:
 		var st := _session.state
-		var cur := st.current_player
+		var cur := DriveGame.drive_actor(st)
 		if not Net.controls(cur):
 			var who := str(st.players[cur].get("name", "?"))
 			var when := Time.get_time_string_from_system().left(5)

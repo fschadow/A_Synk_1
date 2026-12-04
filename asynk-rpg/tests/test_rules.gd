@@ -1479,7 +1479,7 @@ func test_drive_game() -> void:
 	check(DriveGame.check_file(answer, DriveGame.KIND_MOVES, "id1") != "", "Antwortcode eines anderen Spiels abgelehnt")
 	check(DriveGame.check_file(null, DriveGame.KIND_GAME) != "", "Leere Datei abgelehnt")
 	check(DriveGame.start_problem({"players": [{"name": "A"}]}) != "", "Drive: mind. 2 Spieler")
-	check(DriveGame.start_problem({"players": [{"name": "A"}, {"name": "B", "team": "A"}]}) != "", "Drive: keine Teams")
+	check(DriveGame.start_problem({"players": [{"name": "A"}, {"name": "B", "team": "A"}]}) == "", "Drive: Teams erlaubt")
 	check(DriveGame.start_problem({"players": [{"name": "A"}, {"name": "B"}]}) == "", "Drive: 2 Spieler ok")
 	# Pruefsumme unabhaengig von Speichern/Laden
 	var s := new_state()
