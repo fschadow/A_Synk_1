@@ -254,7 +254,7 @@ static func _time_text(secs: int) -> String:
 
 func _show_page(page: Control) -> void:
 	for p in _pages:
-		p.get_parent().visible = p == page
+		p.visible = p == page
 	if page == _find_page:
 		Net.discovery.start_search()
 		_refresh_found()
@@ -333,7 +333,7 @@ func _refresh_found() -> void:
 
 
 func _refresh_lobby() -> void:
-	if not _lobby_page.get_parent().visible:
+	if not _lobby_page.visible:
 		return
 	var authority := Net.is_authority()
 	var resume := Net.is_resume()
@@ -546,14 +546,14 @@ func _add_player() -> void:
 
 func _on_status(text: String) -> void:
 	_status.text = text
-	if _load_page.get_parent().visible:
+	if _load_page.visible:
 		_load_status.text = text
-	elif text != "" and not Net.is_active() and not _find_page.get_parent().visible:
+	elif text != "" and not Net.is_active() and not _find_page.visible:
 		_show_find()
 
 
 func _back() -> void:
-	if (_lobby_page.get_parent().visible or _slot_page.get_parent().visible) and Net.is_networked():
+	if (_lobby_page.visible or _slot_page.visible) and Net.is_networked():
 		Net.leave()
 		_show_find()
 		return

@@ -45,11 +45,15 @@ func _in_scroll(c: Node) -> bool:
 func _fits(node: Node, what: String) -> void:
 	var vp := get_tree().root.get_visible_rect().grow(1.0)
 	var bad := []
+	var shown := 0
 	for c in node.find_children("*", "Control", true, false):
+		if c is Button and c.is_visible_in_tree():
+			shown += 1
 		if not c.is_visible_in_tree() or _in_scroll(c):
 			continue
 		if not vp.encloses(c.get_global_rect()):
 			bad.append("%s %s" % [c.name if c.name != "" else c.get_class(), c.get_global_rect()])
+	check(shown > 0, "%s: keine sichtbaren Knoepfe" % what)
 	check(bad.is_empty(), "%s passt nicht (%s): %s" % [what, vp.size, ", ".join(bad.slice(0, 4))])
 
 
