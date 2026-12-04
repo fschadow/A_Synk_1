@@ -57,6 +57,16 @@ Drive-Seiten in `test_ui_fit`.
 5. Im Spiel: Google Drive → „Mit Google anmelden“. Die App zeigt einen Code und öffnet
    google.com/device; Code eingeben, Zugriff erlauben. Die Anmeldung bleibt gespeichert.
 
+## Schnelltest mit echtem Google (nach der Einrichtung)
+
+```
+G:A_Synk_1godot-console.cmd --path asynk-rpg -s res://tests/drive_smoke.gd
+```
+
+Meldet an (Code im Browser), legt eine verschlüsselte Testdatei an, liest sie ohne
+Anmeldung nur mit dem API-Schlüssel, überschreibt sie und prüft die neue Version.
+Danach zwei Geräte/Fenster: Spiel eröffnen, Einladungscode schicken, beitreten.
+
 ## Grenzen / offen
 
 - Mit echtem Google-Konto noch nicht getestet (Cloud-Projekt fehlt). Geprüft: kompletter
