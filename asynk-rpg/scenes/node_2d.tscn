@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=4 uid="uid://bc4iflixqag6m"]
+[gd_scene load_steps=14 format=4 uid="uid://bc4iflixqag6m"]
 
 [ext_resource type="Script" uid="uid://cv5wgn1rdwuia" path="res://scripts/world/world_control.gd" id="1_3m5ht"]
 [ext_resource type="TileSet" uid="uid://djkk3r0isasdg" path="res://Ressurses/tile_set_Teraing.tres" id="1_4vge2"]
@@ -6,7 +6,6 @@
 [ext_resource type="TileSet" uid="uid://cwm5ixglsse17" path="res://Ressurses/tile_set_OL.tres" id="2_3m5ht"]
 [ext_resource type="Script" uid="uid://06u6djlsk3dm" path="res://scripts/ui/camera_2d.gd" id="2_4vge2"]
 [ext_resource type="PackedScene" uid="uid://c74womv8oatac" path="res://scenes/character_body_2d.tscn" id="3_04qyp"]
-[ext_resource type="PackedScene" uid="uid://cdfcw6wf87gmo" path="res://scenes/Menue.tscn" id="4_hh0fu"]
 [ext_resource type="Script" path="res://scripts/core/game_session.gd" id="5_sess"]
 [ext_resource type="Script" path="res://scripts/ui/turn_hud.gd" id="6_hud"]
 
@@ -19,9 +18,6 @@
 script = ExtResource("1_3m5ht")
 
 [node name="CanvasLayer" type="CanvasLayer" parent="."]
-
-[node name="inGameUi" parent="CanvasLayer" instance=ExtResource("4_hh0fu")]
-z_index = 500
 
 [node name="TurnHud" type="Control" parent="CanvasLayer"]
 unique_name_in_owner = true

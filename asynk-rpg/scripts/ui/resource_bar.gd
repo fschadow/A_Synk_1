@@ -3,8 +3,6 @@ extends Control
 ## am Zug ist. Im LAN-Spiel, solange ein anderes Geraet dran ist, das des
 ## eigenen Spielers. Hoert nur auf die GameSession.
 
-const SHEET := preload("res://assets/ui/Sprite sheet for Basic Pack.png")
-
 var _session: GameSession
 var _title: Label
 var _values := {}
@@ -24,18 +22,9 @@ func _ready() -> void:
 func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.position = Vector2(16, 16)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := StyleBoxTexture.new()
-	bg.texture = SHEET
-	bg.region_rect = Rect2(153, 57, 30, 30)
-	bg.texture_margin_left = 7
-	bg.texture_margin_top = 7
-	bg.texture_margin_right = 7
-	bg.texture_margin_bottom = 7
-	bg.content_margin_left = 16
-	bg.content_margin_right = 16
-	bg.content_margin_top = 10
-	bg.content_margin_bottom = 10
+	# Faengt Tipps/Wischen ab, damit die Karte darunter sich nicht bewegt.
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var bg := MenuStyle.parchment()
 	panel.add_theme_stylebox_override("panel", bg)
 	add_child(panel)
 
@@ -43,7 +32,7 @@ func _build() -> void:
 	box.add_theme_constant_override("separation", 4)
 	panel.add_child(box)
 	_title = Label.new()
-	_title.add_theme_color_override("font_color", Color("5a3b2a"))
+	_title.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT_DIM)
 	_title.add_theme_font_size_override("font_size", 14)
 	box.add_child(_title)
 
@@ -57,11 +46,11 @@ func _build() -> void:
 		row.add_theme_constant_override("separation", 6)
 		var name_label := Label.new()
 		name_label.text = ResourceConfig.ITEM_NAMES[item]
-		name_label.add_theme_color_override("font_color", Color("5a3b2a"))
+		name_label.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT_DIM)
 		name_label.add_theme_font_size_override("font_size", 18)
 		row.add_child(name_label)
 		var value := Label.new()
-		value.add_theme_color_override("font_color", Color("2d1d14"))
+		value.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT)
 		value.add_theme_font_size_override("font_size", 18)
 		row.add_child(value)
 		grid.add_child(row)

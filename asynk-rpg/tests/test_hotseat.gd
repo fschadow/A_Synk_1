@@ -25,6 +25,14 @@ func two_steps_away(session: GameSession, s: GameState, from: Vector2i) -> Vecto
 
 ## Wartet, bis keine Figur mehr laeuft oder eine Aktion vorspielt (max. 10 s),
 ## dann noch secs Sekunden (Zug-Ende-Automatik, Anzeige).
+## Mausrad-"Klick" wie echte Hardware: gedrueckt und gleich wieder los.
+func _push_click(ev: InputEventMouseButton) -> void:
+	get_viewport().push_input(ev, true)
+	var rel: InputEventMouseButton = ev.duplicate()
+	rel.pressed = false
+	get_viewport().push_input(rel, true)
+
+
 func settle(secs: float) -> void:
 	var deadline := Time.get_ticks_msec() + 10000
 	await get_tree().process_frame
@@ -78,10 +86,8 @@ func _ready() -> void:
 
 	# --- Tippen auf die Karte mit "Laufen" (frueher kaputt: ohne Faehigkeit keine Bewegung) ---
 	hud._overlay.visible = false
-	var ui = world.get_node("CanvasLayer/inGameUi")
-	check(Glob.CurStatus == Glob.Status.Nothing, "Auswahl ist zu Beginn gewaehlt")
-	ui._buttons[Glob.Status.Walk].button_pressed = true
-	check(Glob.CurStatus == Glob.Status.Walk, "Fuesse-Knopf waehlt direktes Laufen")
+	check(world.get_node_or_null("CanvasLayer/inGameUi") == null, "Keine Aktionsleiste mehr")
+	check(Glob.CurStatus == Glob.Status.Nothing, "Immer Auswahl-Modus")
 	var from: Vector2i = s.players[0]["pos"]
 	var tap_target := from
 	for o in HexMap.NEIGHBOR_OFFSETS:
@@ -92,6 +98,7 @@ func _ready() -> void:
 	var terrain: TileMapLayer = session.terrain
 	var screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(tap_target))
 	world._on_tap(screen)
+	check(world.tile_menu.choose("walk"), "Tipp aufs Nachbarfeld: Menue mit 'Hinlaufen'")
 	check(s.players[0]["pos"] == tap_target, "Tipp auf Nachbarfeld bewegt die Figur (%s -> %s)" % [from, tap_target])
 	await settle(0.6)
 
@@ -159,11 +166,13 @@ func _ready() -> void:
 		check(world.fog.is_fogged(s, vcell), "Fernes Dorf liegt im Nebel")
 		world._on_tap(world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(vcell)))
 		check(not world.get_node("CanvasLayer/VillageDialog").visible, "Dorf im Nebel laesst sich nicht oeffnen")
+		world.tile_menu.close()
 		s.reveal(s.current_player, vcell)
 		world.fog.refresh(s, true)
 		check(not world.fog.is_fogged(s, vcell), "Aufgedecktes Dorf ist sichtbar")
 		var vscreen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(vcell))
 		world._on_tap(vscreen)
+		check(world.tile_menu.choose("village"), "Feldmenue am Dorf hat 'Dorf besuchen'")
 		var dlg = world.get_node("CanvasLayer/VillageDialog")
 		check(dlg.visible, "Tippen aufs Dorf oeffnet den Dialog")
 		# Figur neben das Dorf stellen und die Gegenstaende geben
@@ -179,7 +188,6 @@ func _ready() -> void:
 		dlg.close()
 
 	# --- Auswahl-Modus: Tipp aufs Feld oeffnet das Kontextmenue ---
-	ui._buttons[Glob.Status.Nothing].button_pressed = true
 	var sel_me := s.current()
 	var sel_target: Vector2i = sel_me["pos"]
 	for o in HexMap.NEIGHBOR_OFFSETS:
@@ -210,8 +218,7 @@ func _ready() -> void:
 	world._on_tap(Vector2(5, 300))
 	check(not world.tile_menu.visible and sel_me["pos"] == pos_menu, "Tipp daneben schliesst das Menue nur")
 
-	# --- Wegvorschau: fernes Ziel antippen (Vorschau), nochmal tippen (losgehen + Ziel merken) ---
-	ui._buttons[Glob.Status.Walk].button_pressed = true
+	# --- Wegvorschau: fernes Ziel antippen (Menue + Vorschau), "Hinlaufen" (losgehen + Ziel merken) ---
 	var me := s.current()
 	var cost := GameRules.cost_func(s, session.map)
 	var far_cells := session.map.reachable(me["pos"], s.occupied_cells(s.current_player), 14, cost)
@@ -223,10 +230,10 @@ func _ready() -> void:
 	world._on_tap(far_screen)
 	check(world.path_preview.has_preview and not world.path_preview.plan.is_empty(), "Erster Tipp: Wegvorschau")
 	check(world.path_preview.plan.get("turns", 0) > 1, "Ziel liegt mehrere Runden entfernt")
-	check(me["pos"] == pos_before, "Erster Tipp laeuft noch nicht")
-	world._on_tap(far_screen)
-	check(me.get("goal") == far, "Zweiter Tipp: Ziel gemerkt")
-	check(me["pos"] != pos_before, "Zweiter Tipp: erstes Stueck gelaufen")
+	check(me["pos"] == pos_before, "Tipp allein laeuft noch nicht")
+	check(world.tile_menu.choose("walk"), "Fernes Feld: Menue mit 'Hinlaufen'")
+	check(me.get("goal") == far, "Hinlaufen: Ziel gemerkt")
+	check(me["pos"] != pos_before, "Hinlaufen: erstes Stueck gelaufen")
 	await settle(1.5)
 	# Naechste Runde: HUD bietet "Loslaufen" an
 	# (Der Zug kann schon automatisch beendet sein, wenn die Schritte aufgebraucht sind.)
@@ -279,14 +286,48 @@ func _ready() -> void:
 	check(cam.position.distance_to(cur_fig.global_position) < 300.0, "Zur Figur: Kamera steht bei der Figur am Zug")
 	check(cam.zoom.is_equal_approx(start_zoom), "Zur Figur: Zoom ist zurueckgesetzt")
 
-	# --- Aktionsleiste: Umschalten haengt nicht ---
-	for st in [Glob.Status.Mine, Glob.Status.Collect, Glob.Status.Walk, Glob.Status.Mine, Glob.Status.Nothing, Glob.Status.Fish]:
-		ui._buttons[st].button_pressed = true
-		var pressed := 0
-		for b in ui._buttons.values():
-			if b.button_pressed:
-				pressed += 1
-		check(Glob.CurStatus == st and pressed == 1, "Umschalten auf %s: genau ein Knopf aktiv" % st)
+	# --- Mausrad/Ziehen ueber dem Seitenmenue bewegt die Karte nicht ---
+	hud._overlay.visible = false
+	var was_hidden: bool = hud.is_panel_hidden()
+	hud.set_panel_hidden(false)
+	await settle(0.1)
+	var on_panel: Vector2 = hud._panel.get_global_rect().get_center()
+	var zoom_before: Vector2 = cam.zoom
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = on_panel
+	var hover := InputEventMouseMotion.new()
+	hover.position = on_panel
+	get_viewport().push_input(hover, true)
+	_push_click(wheel)
+	check(cam.zoom == zoom_before, "Mausrad ueber dem Seitenmenue zoomt die Karte nicht")
+	var wheel2: InputEventMouseButton = wheel.duplicate()
+	wheel2.position = Vector2(get_viewport().get_visible_rect().size.x * 0.3, get_viewport().get_visible_rect().size.y * 0.5)
+	var hover2: InputEventMouseMotion = hover.duplicate()
+	hover2.position = wheel2.position
+	get_viewport().push_input(hover2, true)
+	_push_click(wheel2)
+	check(cam.zoom != zoom_before, "Mausrad ueber der Karte zoomt")
+	var cam_pos: Vector2 = cam.position
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = on_panel
+	get_viewport().push_input(down, true)
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.position = on_panel - Vector2(300, 0)
+	drag.relative = Vector2(-300, 0)
+	get_viewport().push_input(drag, true)
+	var up: InputEventMouseButton = down.duplicate()
+	up.pressed = false
+	up.position = drag.position
+	get_viewport().push_input(up, true)
+	check(cam.position == cam_pos, "Ziehen, das auf dem Menue beginnt, verschiebt die Karte nicht")
+	check(not world._press_on_world, "Druck auf dem Menue zaehlt nicht als Karte")
+	hud.set_panel_hidden(was_hidden)
+	world.tile_menu.close()
 
 	# --- Schalter "Zug automatisch beenden": letzter Schritt verbraucht -> naechster Spieler ---
 	hud._overlay.visible = false
@@ -345,7 +386,6 @@ func _ready() -> void:
 	# --- Runde 3: Touch-Tipp, Seitenmenue, "Du bist dran", Sammel-Schrift, Pupillen ---
 	await settle(0.1)
 	hud._overlay.visible = false
-	ui._buttons[Glob.Status.Nothing].button_pressed = true
 	var tcell: Vector2i = session.map.neighbors(s.current()["pos"]).filter(func(c): return session.map.is_walkable(c))[0]
 	var tpos: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(tcell))
 	# Am Handy kommen Touch- und nachgebildetes Maus-Ereignis zusammen: Menue muss offen bleiben
@@ -355,11 +395,13 @@ func _ready() -> void:
 		te.pressed = pressed
 		te.position = tpos
 		world._input(te)
+		world._unhandled_input(te)
 		var me_ev := InputEventMouseButton.new()
 		me_ev.button_index = MOUSE_BUTTON_LEFT
 		me_ev.pressed = pressed
 		me_ev.position = tpos
 		world._input(me_ev)
+		world._unhandled_input(me_ev)
 	check(world.tile_menu.visible, "Touch-Tipp oeffnet das Feldmenue (und schliesst es nicht gleich)")
 	world.tile_menu.close()
 	var hidden_before: bool = hud.is_panel_hidden()

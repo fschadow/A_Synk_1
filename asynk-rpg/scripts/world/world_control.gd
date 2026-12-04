@@ -1,12 +1,11 @@
 extends Node2D
 ## Eingabe fuer die Spielwelt: Ziehen/Zoomen bewegt die Kamera, ein kurzer
-## Klick/Tipp auf ein Feld wird je nach gewaehlter Faehigkeit zum Laufen oder
-## Abbauen an die GameSession geschickt.
+## Klick/Tipp auf ein Feld oeffnet das Kontextmenue (TileMenu) mit allen
+## Aktionen dort; die Wahl geht an die GameSession.
 
 @onready var Camera := %Camera2D
 @onready var Session: GameSession = %GameSession
 @onready var Hud := %TurnHud
-@onready var Ui := $CanvasLayer/inGameUi
 var StartMousPos: Vector2
 var _fell_dialog: ConfirmationDialog
 var _pending_fell := Vector2i.ZERO
@@ -26,8 +25,9 @@ var _sheet: CharacterSheet
 var _trade: TradeDialog
 var _team: TeamDialog
 var tile_info: TileInfoPanel
-var _hover_cell := Vector2i(-99999, -99999)
 var _tap_armed := false
+## Begann der letzte Druck/Finger auf der Karte (nicht auf einem Menue)?
+var _press_on_world := false
 
 
 func _ready() -> void:
@@ -104,15 +104,35 @@ func _notification(what: int) -> void:
 			Glob.go_to_menu()
 
 
+func _blocked() -> bool:
+	return Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible \
+			or _sheet.visible or _trade.visible or _team.visible
+
+
+## Sieht jedes Ereignis zuerst (vor den Menues): Finger zaehlen und merken,
+## dass ein Druck begonnen hat. Ob er auf der Karte begann, entscheidet sich in
+## _unhandled_input: dort kommt er nur an, wenn kein Menue/Panel ihn abfing.
 func _input(event: InputEvent) -> void:
-	if Hud.is_blocking() or _fell_dialog.visible or _village_dialog.visible or _store_dialog.visible \
-			or _sheet.visible or _trade.visible or _team.visible:
+	Camera.track_touch(event)
+	if _press_phase(event) == 1:
+		_press_on_world = false
+
+
+## Eingaben, die keine Oberflaeche abgefangen hat: Karte bewegen, Feld antippen.
+## Mausrad oder Wischen ueber einem Menue kommen hier gar nicht erst an.
+func _unhandled_input(event: InputEvent) -> void:
+	if _press_phase(event) == 1:
+		_press_on_world = true
+	if _blocked():
+		return
+	# Mausrad geht in Godot durch Knoepfe/Panels hindurch: ueber einem Menue nicht zoomen.
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] 			and _over_ui():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()
 		return
 	# Am PC: Feld unter der Maus im Info-Fenster zeigen
-	if event is InputEventMouseMotion and not Ui.covers(event.position) and not Hud.covers(event.position) \
+	if event is InputEventMouseMotion and not Hud.covers(event.position) \
 			and not tile_menu.covers(event.position):
 		tile_info.show_cell(_screen_to_cell(event.position))
 	# Tippen/Klicken: genau ein Ereignis je Tipp auswerten. Am Handy kommen ein
@@ -122,15 +142,30 @@ func _input(event: InputEvent) -> void:
 	if tap == 1:
 		StartMousPos = event.position
 		_tap_armed = true
-	if tap == -1 and _tap_armed and StartMousPos.distance_to(event.position) < _tap_slop():
+	if tap == -1 and _tap_armed and _press_on_world and StartMousPos.distance_to(event.position) < _tap_slop():
 		_tap_armed = false
 		_on_tap(event.position)
 	else:
 		if tap == -1:
 			_tap_armed = false
-		Camera.moveCamera(event)
-		if event is InputEventMouseMotion and event.button_mask == 0:
-			_on_hover(event.position)
+		Camera.moveCamera(event, _press_on_world)
+
+
+## Liegt die Maus gerade ueber einem Menue/Panel (das Mausereignisse annimmt)?
+func _over_ui() -> bool:
+	return get_viewport().gui_get_hovered_control() != null
+
+
+## Wie _tap_phase, aber ohne Nebenwirkung: 1 = erster Finger/linke Taste unten.
+## Mit Maus-Nachbildung zaehlt nur das Maus-Ereignis (das Touch-Ereignis faengt
+## kein Menue ab und darf den Druck darum nicht als "auf der Karte" werten).
+func _press_phase(event: InputEvent) -> int:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		return 1 if event.pressed else -1
+	if event is InputEventScreenTouch and event.index == 0 \
+			and not ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true):
+		return 1 if event.pressed else -1
+	return 0
 
 
 ## 1 = Tipp beginnt, -1 = Tipp endet, 0 = sonst. Mit Maus-Nachbildung (Standard)
@@ -158,43 +193,6 @@ func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
 	return Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
 
 
-## Maus ueber der Karte (PC): im Laufmodus den Weg dorthin vorschauen.
-func _on_hover(screen_pos: Vector2) -> void:
-	if Glob.CurStatus != Glob.Status.Walk or Session.state == null \
-			or not Net.controls(Session.state.current_player) or Ui.covers(screen_pos) or Hud.covers(screen_pos):
-		return
-	var cell := _screen_to_cell(screen_pos)
-	if cell == _hover_cell:
-		return
-	_hover_cell = cell
-	if not Session.map.is_walkable(cell) or cell == Session.state.current()["pos"]:
-		path_preview.clear()
-		return
-	path_preview.show_route(cell)
-
-
-## Laufmodus: Ziel in diesem Zug -> sofort laufen. Ferneres Ziel: erster Tipp
-## zeigt die Vorschau, zweiter Tipp aufs selbe Feld laeuft los und merkt das Ziel.
-func _walk_tap(cell: Vector2i) -> void:
-	var st := Session.state
-	if cell == st.current()["pos"]:
-		path_preview.clear()
-		return
-	if not GameRules.make_move_to(st, Session.map, cell).is_empty():
-		path_preview.clear()
-		Session.request_move_to(cell)
-		return
-	if path_preview.has_preview and path_preview.target == cell and not path_preview.plan.is_empty():
-		path_preview.clear()
-		Session.request_route(cell)
-		return
-	var plan := path_preview.show_route(cell)
-	if plan.is_empty():
-		Session.move_rejected.emit("Feld nicht erreichbar")
-	else:
-		Session.move_rejected.emit("Nochmal tippen: losgehen (%d Runden)" % plan["turns"])
-
-
 func _on_tap(screen_pos: Vector2) -> void:
 	if tile_menu.covers(screen_pos):
 		return
@@ -203,44 +201,15 @@ func _on_tap(screen_pos: Vector2) -> void:
 		tile_menu.close()
 		path_preview.clear()
 		return
-	if Ui.covers(screen_pos) or Hud.covers(screen_pos) or _any_unit_moving():
+	if Hud.covers(screen_pos) or _any_unit_moving():
 		return
-	var cell := _screen_to_cell(screen_pos)
-	if Glob.CurStatus == Glob.Status.Nothing:
-		open_tile_menu(cell, screen_pos)
-		return
-	tile_info.show_cell(cell)
-	# Tippen auf ein Tier-Dorf oeffnet den Dialog (egal welche Faehigkeit).
-	for id in Session.objects.ids_at(cell):
-		if WorldObjects.id_slot(id) == WorldObjects.SLOT_VILLAGE and not fog.is_fogged(Session.state, cell):
-			_village_dialog.open(id)
-			return
-	var action: String = Glob.action_for(Glob.CurStatus)
-	# Mit "Laufen" im eigenen Lager stehend aufs Lager tippen: Lager oeffnen.
-	if action == ResourceConfig.ACT_WALK and _at_own_camp(cell):
-		_store_dialog.open()
-		return
-	if action == ResourceConfig.ACT_COLLECT:
-		_quick_collect(cell, screen_pos)
-		return
-	if action == ResourceConfig.ACT_FELL:
-		# Erst pruefen, ob Faellen ueberhaupt ginge, dann nachfragen.
-		var plan := GameRules.make_action_at(Session.state, Session.map, Session.objects, cell, action)
-		if plan.has("error"):
-			Session.move_rejected.emit(plan["error"])
-			return
-		_ask_fell(cell, plan["moves"][-1])
-		return
-	if action == ResourceConfig.ACT_WALK:
-		_walk_tap(cell)
-		return
-	Session.request_action(cell, action)
+	open_tile_menu(_screen_to_cell(screen_pos), screen_pos)
 
 
 ## Auswahl-Modus: Kontextmenue mit allen Aktionen auf dem Feld.
 func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
 	var st := Session.state
-	if st == null or not Session.map.is_walkable(cell):
+	if st == null:
 		return
 	var who := ResourcePips.viewer(st)
 	var entries: Array = []
@@ -250,6 +219,9 @@ func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
 			entries.append(e)
 	else:
 		entries = GameRules.actions_at(st, Session.map, Session.objects, who, cell)
+	# Nicht begehbare Felder (z. B. Tier-Dorf) nur, wenn es dort etwas zu tun gibt.
+	if entries.is_empty() and not Session.map.is_walkable(cell):
+		return
 	if _at_own_camp(cell):
 		entries.push_front({"id": "store", "action": "store", "item": "", "target": "",
 			"text": "Lager öffnen", "enabled": true, "reason": ""})
@@ -259,20 +231,6 @@ func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
 	tile_menu.open(entries, cell, screen_pos, title)
 	if who == st.current_player and Session.map.is_walkable(cell) and cell != st.current()["pos"]:
 		path_preview.show_route(cell)
-
-
-## Schnellwahl "Sammeln": bei nur einer Sorte direkt, sonst Sorten-Menue.
-func _quick_collect(cell: Vector2i, screen_pos: Vector2) -> void:
-	var st := Session.state
-	var entries := []
-	for e in GameRules.actions_at(st, Session.map, Session.objects, st.current_player, cell):
-		if e["action"] == ResourceConfig.ACT_COLLECT:
-			entries.append(e)
-	if entries.size() > 1:
-		tile_menu.open(entries, cell, screen_pos, "Was sammeln?")
-		return
-	var item: String = entries[0]["item"] if entries.size() == 1 else ""
-	Session.request_action(cell, ResourceConfig.ACT_COLLECT, item)
 
 
 func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:

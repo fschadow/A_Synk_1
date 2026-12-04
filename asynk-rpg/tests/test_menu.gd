@@ -170,7 +170,85 @@ func _run() -> void:
 	Net.save_setting("season_length", old_season)
 	Net.save_setting("mode", old_mode)
 	Net.save_setting("mode_options", old_mode_options)
+	await _test_scroll_drag()
 	_finish()
+
+
+func _mouse(ev: InputEvent) -> void:
+	get_viewport().push_input(ev, true)
+
+
+func _btn_event(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	e.position = pos
+	e.global_position = pos
+	if pressed:
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return e
+
+
+func _motion(pos: Vector2) -> InputEventMouseMotion:
+	var m := InputEventMouseMotion.new()
+	m.position = pos
+	m.global_position = pos
+	m.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return m
+
+
+## Scrollbereich: Ziehen scrollt ohne Knopfdruck, kurzes Tippen drueckt.
+func _test_scroll_drag() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(20, 20)
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	var hits := [0]
+	var first: Button
+	for i in 30:
+		var b := Button.new()
+		b.text = "Eintrag %d" % i
+		b.custom_minimum_size = Vector2(200, 48)
+		b.pressed.connect(func(): hits[0] += 1)
+		box.add_child(b)
+		if i == 0:
+			first = b
+	var sc := MenuStyle.scroll(panel, box, Vector2(0, 0), Vector2(0, 300))
+	for i in 4:
+		await get_tree().process_frame
+	check(sc.overflows(), "Testliste muss scrollen")
+	var p := first.get_global_rect().get_center() + Vector2(0, 150)
+	var hit_btn: Button = null
+	for b in box.get_children():
+		if b.get_global_rect().has_point(p):
+			hit_btn = b
+	# Ziehen: scrollt, Knopf loest nicht aus
+	_mouse(_btn_event(p, true))
+	for k in range(1, 6):
+		_mouse(_motion(p - Vector2(0, 20 * k)))
+		await get_tree().process_frame
+	# Loslassen auf demselben Knopf (er ist mit der Liste mitgewandert)
+	var rel_pos := hit_btn.get_global_rect().get_center()
+	_mouse(_motion(rel_pos))
+	await get_tree().process_frame
+	_mouse(_btn_event(rel_pos, false))
+	await get_tree().process_frame
+	check(sc.scroll_vertical > 50, "Ziehen scrollt die Liste (%d)" % sc.scroll_vertical)
+	check(hits[0] == 0, "Ziehen loest keinen Knopf aus")
+	# Tippen: Knopf loest aus
+	var tap_btn: Button = null
+	for b in box.get_children():
+		if b.get_global_rect().has_point(p):
+			tap_btn = b
+	_mouse(_btn_event(p, true))
+	_mouse(_motion(p + Vector2(2, 1)))
+	_mouse(_btn_event(p + Vector2(2, 1), false))
+	await get_tree().process_frame
+	check(hits[0] == 1, "Kurzes Tippen drueckt den Knopf (%d)" % hits[0])
+	check(tap_btn != null and tap_btn != hit_btn, "Nach dem Scrollen liegt ein anderer Knopf unter dem Finger")
+	layer.queue_free()
 
 
 func _finish() -> void:

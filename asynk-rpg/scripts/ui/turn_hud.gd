@@ -131,6 +131,9 @@ func _build() -> void:
 	_panel.offset_right = -16
 	_panel.offset_left = -16
 	_panel.offset_top = 16
+	# Gleiche Optik wie die Rohstoffanzeige links: Pergament, braune Knoepfe.
+	_panel.add_theme_stylebox_override("panel", MenuStyle.parchment(14, 10))
+	_panel.theme = MenuStyle.parchment_theme()
 	add_child(_panel)
 	var box := VBoxContainer.new()
 	# Auf kleinen Bildschirmen scrollt das Seitenmenue (unten Platz fuer die Leisten).
@@ -140,7 +143,7 @@ func _build() -> void:
 	box.add_child(top)
 	_hide_button = Button.new()
 	_hide_button.text = "▶ Ausblenden"
-	_hide_button.flat = true
+	MenuStyle.parchment_flat(_hide_button)
 	_hide_button.tooltip_text = "Seitenmenü ausblenden"
 	_hide_button.pressed.connect(func(): set_panel_hidden(true))
 	_hide_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
@@ -148,16 +151,16 @@ func _build() -> void:
 	_info = Label.new()
 	box.add_child(_info)
 	_mode_label = Label.new()
-	_mode_label.modulate = MenuStyle.ACCENT
+	_mode_label.add_theme_color_override("font_color", Color("8a4b12"))
 	_mode_label.visible = false
 	box.add_child(_mode_label)
 	_season_label = Label.new()
 	_season_label.visible = false
-	_season_label.modulate = Color(0.85, 0.95, 1.0)
+	_season_label.add_theme_color_override("font_color", Color("2f5566"))
 	box.add_child(_season_label)
 	_weather_label = Label.new()
 	_weather_label.visible = false
-	_weather_label.modulate = Color(0.85, 0.95, 1.0)
+	_weather_label.add_theme_color_override("font_color", Color("2f5566"))
 	box.add_child(_weather_label)
 	_clock_label = Label.new()
 	_clock_label.visible = false
@@ -230,7 +233,7 @@ func _build() -> void:
 	_drive_label = Label.new()
 	_drive_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_drive_label.custom_minimum_size.x = 260
-	_drive_label.modulate = Color(0.8, 0.9, 1.0)
+	_drive_label.add_theme_color_override("font_color", Color("2f4f6b"))
 	_drive_label.visible = false
 	box.add_child(_drive_label)
 	_drive_button = Button.new()
@@ -256,14 +259,14 @@ func _build() -> void:
 	box.add_child(MenuStyle.touch(opts))
 	var menu := Button.new()
 	menu.text = "Hauptmenü"
-	menu.flat = true
+	MenuStyle.parchment_flat(menu)
 	menu.pressed.connect(func(): Glob.go_to_menu())
 	menu.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(menu))
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.custom_minimum_size.x = 260
-	_hint.modulate = Color(1, 0.75, 0.4)
+	_hint.add_theme_color_override("font_color", Color("a0401a"))
 	box.add_child(_hint)
 	_panel.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	_panel.mouse_exited.connect(func(): Glob.MouseOnUI = false)
@@ -279,6 +282,7 @@ func _build() -> void:
 	_show_button.offset_left = -16
 	_show_button.offset_top = 16
 	_show_button.visible = false
+	_show_button.theme = MenuStyle.parchment_theme()
 	_show_button.pressed.connect(func(): set_panel_hidden(false))
 	_show_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	_show_button.mouse_exited.connect(func(): Glob.MouseOnUI = false)
@@ -402,7 +406,8 @@ func _process(_delta: float) -> void:
 	if left >= 0.0:
 		var secs := int(ceil(left))
 		_clock_label.text = "Zeit: %d:%02d%s" % [secs / 60, secs % 60, "" if Net.clock_running() else " (angehalten)"]
-		_clock_label.modulate = Color(1, 0.55, 0.45) if left <= 10.0 and Net.clock_running() else Color.WHITE
+		_clock_label.add_theme_color_override("font_color",
+			Color("b02818") if left <= 10.0 and Net.clock_running() else MenuStyle.PARCHMENT_TEXT)
 
 
 func _refresh(state: GameState) -> void:

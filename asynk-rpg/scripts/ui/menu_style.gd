@@ -116,3 +116,75 @@ static func touch(b: Button) -> Button:
 	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, TOUCH_MIN)
 	b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, TOUCH_MIN)
 	return b
+
+
+# --- Pergament-Look (Rohstoffanzeige links, Seitenmenue rechts) ---
+
+const SHEET := preload("res://assets/ui/Sprite sheet for Basic Pack.png")
+const PARCHMENT_TEXT := Color("2d1d14")
+const PARCHMENT_TEXT_DIM := Color("5a3b2a")
+const BROWN := Color("6b4a2f")
+const BROWN_HOVER := Color("7f5a3a")
+const BROWN_PRESSED := Color("4e3522")
+const BROWN_DISABLED := Color("a98f6d")
+const BROWN_TEXT := Color("f3e6c8")
+
+
+## Pergament-Hintergrund aus dem UI-Spritesheet (mit Rand).
+static func parchment(margin_x := 16, margin_y := 10) -> StyleBoxTexture:
+	var bg := StyleBoxTexture.new()
+	bg.texture = SHEET
+	bg.region_rect = Rect2(153, 57, 30, 30)
+	bg.texture_margin_left = 7
+	bg.texture_margin_top = 7
+	bg.texture_margin_right = 7
+	bg.texture_margin_bottom = 7
+	bg.content_margin_left = margin_x
+	bg.content_margin_right = margin_x
+	bg.content_margin_top = margin_y
+	bg.content_margin_bottom = margin_y
+	return bg
+
+
+## Theme fuer Panels auf Pergament: braune Knoepfe mit heller Schrift,
+## Texte und Schalter dunkelbraun.
+static func parchment_theme() -> Theme:
+	var t := Theme.new()
+	t.set_color("font_color", "Label", PARCHMENT_TEXT)
+	var styles := {"normal": BROWN, "hover": BROWN_HOVER, "pressed": BROWN_PRESSED,
+		"hover_pressed": BROWN_PRESSED, "disabled": BROWN_DISABLED}
+	for state in styles:
+		var sb := button_style(styles[state])
+		sb.set_content_margin_all(8)
+		t.set_stylebox(state, "Button", sb)
+	var focus := button_style(BROWN_HOVER)
+	focus.draw_center = false
+	focus.border_color = ACCENT
+	focus.set_border_width_all(2)
+	t.set_stylebox("focus", "Button", focus)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(c, "Button", BROWN_TEXT)
+	t.set_color("font_disabled_color", "Button", Color("eadcc0"))
+	# Schalter (CheckButton) ohne Knopf-Hintergrund: Schrift braun.
+	var none := StyleBoxEmpty.new()
+	var hover := button_style(Color(0.3, 0.18, 0.08, 0.12))
+	hover.set_content_margin_all(4)
+	none.set_content_margin_all(4)
+	for state in ["normal", "pressed", "disabled", "focus"]:
+		t.set_stylebox(state, "CheckButton", none)
+	t.set_stylebox("hover", "CheckButton", hover)
+	t.set_stylebox("hover_pressed", "CheckButton", hover)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(c, "CheckButton", PARCHMENT_TEXT)
+	t.set_color("font_disabled_color", "CheckButton", PARCHMENT_TEXT_DIM)
+	return t
+
+
+## Flacher Knopf (nur Text) auf Pergament: braune Schrift statt heller.
+static func parchment_flat(b: Button) -> Button:
+	b.flat = true
+	for c in ["font_color", "font_focus_color"]:
+		b.add_theme_color_override(c, PARCHMENT_TEXT_DIM)
+	for c in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(c, PARCHMENT_TEXT)
+	return b
