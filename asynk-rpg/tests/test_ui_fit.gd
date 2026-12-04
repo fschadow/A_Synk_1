@@ -91,6 +91,26 @@ func _run() -> void:
 	await _each_size(menu, "Einstellungen", func(): menu._show_settings())
 	await _each_size(menu, "Meldung", func(): menu._show_info("Test", "Zeile\nZeile\nZeile\nZeile"))
 
+	# --- Drive: Startseite, Lobby des Hosts, Warten auf den Host ---
+	Drive.use_backend(DriveLocalBackend.new("user://test_drive_fit"))
+	Glob.open_game_menu(Glob.MENU_DRIVE)
+	var dmenu := await _wait_for_scene(Glob.LAN_SCENE)
+	var drive: DriveMenu = dmenu._drive
+	check(drive.page.visible, "Drive-Seite offen")
+	await _each_size(dmenu, "Drive-Seite")
+	await drive._on_host()
+	check(Drive.is_host() and dmenu._lobby_page.visible and drive.lobby_box.visible, "Drive-Lobby mit Einladungscode")
+	check(drive._invite_show.text == Drive.invite_code() and Drive.invite_code() != "", "Einladungscode angezeigt")
+	await _each_size(dmenu, "Drive-Lobby")
+	dmenu._back()
+	check(not Drive.is_active() and drive.page.visible, "Zurück aus der Drive-Lobby")
+	Net.save_setting(Drive.JOIN_SETTING, {"game_file": "x", "my_file": "abc", "game": "g", "host": "Hanna", "backend": "local"})
+	drive.open_page()
+	check(drive.wait_page.visible and drive._answer_edit.text == "abc", "Warteseite mit Antwortcode")
+	await _each_size(dmenu, "Drive-Warteseite")
+	Drive.cancel_join()
+	Drive.use_backend(null)
+
 	# --- Lobby mit vielen Spielern ---
 	Glob.open_game_menu(Glob.MENU_NEW)
 	var lobby := await _wait_for_scene(Glob.LAN_SCENE)

@@ -121,7 +121,7 @@ Kampf, Jahreszeiten, Nebel und das Rundenlimit. Alte Spielstände laden als „F
 3. **Phase 2.2:** Bauprojekte (Feature `building`, Zug `contribute`, ins Gate eintragen) – damit wird der Aufbau-Modus richtig.
 4. **Phase 2.5:** Kampf-Modul ausbauen (`Combat.validate`/`apply`, Gegner nur mit Feature, deterministische Würfel).
 5. **Phase 4.3/4.4:** erreichbare Felder einfärben, schwebender Text, Toasts (ohne neue Assets machbar).
-6. **Phase 3** (Drive) erst nach deinem manuellen PoC mit Cloud-Projekt.
+6. **Phase 3** (Drive): umgesetzt 2026-12-04 (siehe `docs/drive.md`), Test mit echtem Google-Konto offen.
 
 ## Zusammenführung mit G:\Claud\Asynk (2026-11-29)
 

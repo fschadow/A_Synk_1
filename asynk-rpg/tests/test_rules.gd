@@ -42,6 +42,7 @@ func _init() -> void:
 	test_actions_and_collect_item()
 	test_modes()
 	test_merge_migration()
+	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -1441,3 +1442,58 @@ func test_merge_migration() -> void:
 	var back := GameState.from_dict(d)
 	check(back.is_explored(0, Vector2i(0, 0)) and back.is_explored(1, Vector2i(5, 5)), "Alter Stand: Umgebung der Figuren aufgedeckt")
 	check(back.players[0].has("goal") and back.players[0]["goal"] == null, "goal-Feld vorhanden")
+
+
+## Drive-Spiel: Zugfolge aus mehreren Dateien, KI-Zustaendigkeit, Lobby, Codes.
+func test_drive_game() -> void:
+	var mv := func(p: int, r: int) -> Dictionary: return {"type": GameRules.TYPE_END_TURN, "player": p, "round": r}
+	var files := {
+		"host": {"moves": [[0, mv.call(0, 1)], [3, mv.call(0, 2)]]},
+		"gast": {"moves": [[1, mv.call(1, 1)], [2, mv.call(2, 1)]]},
+	}
+	var m := DriveGame.merge(files, 0)
+	check(m["error"] == "" and m["moves"].size() == 4, "Merge: 4 Zuege lueckenlos")
+	check(m["moves"][1][2] == "gast" and m["moves"][3][2] == "host", "Merge: Geraet je Zug")
+	check(DriveGame.merge(files, 2)["moves"].size() == 2, "Merge ab Zug 2")
+	files["gast"]["moves"].erase(files["gast"]["moves"][1])
+	check(DriveGame.merge(files, 0)["moves"].size() == 2, "Luecke: nur bis Zug 1")
+	files["gast"]["moves"].append([3, mv.call(1, 2)])
+	check(DriveGame.merge(files, 0)["error"] != "", "Zwei verschiedene Zuege mit gleicher Nummer erkannt")
+	files["gast"]["moves"][-1] = [3, mv.call(0, 2)]
+	check(DriveGame.merge(files, 3)["error"] == "", "Gleicher Zug doppelt ist kein Fehler")
+	# KI zieht das Geraet, das zuletzt gezogen hat (am Anfang der Host)
+	check(DriveGame.runs_ai("", "h", 0, true) and not DriveGame.runs_ai("", "g", 0, false), "KI am Anfang: Host")
+	check(DriveGame.runs_ai("g", "g", 5, false) and not DriveGame.runs_ai("g", "h", 5, true), "KI: letztes Geraet")
+	# Lobby je Geraet
+	var game := DriveGame.game_file("id1", "h", "Hanna", {"players": [
+		{"name": "Hanna", "device": "h", "peer": 1, "ai": false, "connected": true},
+		{"name": "Gast", "device": "g", "peer": 2, "ai": false, "connected": true},
+		{"name": "KI 1", "device": "", "peer": 0, "ai": true, "connected": true}], "drive": {"x": 1}}, {}, null, [], [])
+	check(not game["lobby"].has("drive") and not game["lobby"]["players"][0].has("peer"), "Spieldatei ohne Geraete-Felder")
+	var l := DriveGame.local_lobby(game, "g")
+	check(int(l["players"][0]["peer"]) == 2 and int(l["players"][1]["peer"]) == 1 and int(l["players"][2]["peer"]) == 0,
+		"Lokale Lobby: eigener Spieler peer 1, fremder 2, KI 0")
+	check(DriveGame.check_file(game, DriveGame.KIND_GAME) == "", "Spieldatei erkannt")
+	check(DriveGame.check_file(game, DriveGame.KIND_MOVES) != "", "Spieldatei ist kein Antwortcode")
+	var answer := DriveGame.moves_file("id2", "g", "Gast", {}, [], [])
+	check(DriveGame.check_file(answer, DriveGame.KIND_MOVES, "id1") != "", "Antwortcode eines anderen Spiels abgelehnt")
+	check(DriveGame.check_file(null, DriveGame.KIND_GAME) != "", "Leere Datei abgelehnt")
+	check(DriveGame.start_problem({"players": [{"name": "A"}]}) != "", "Drive: mind. 2 Spieler")
+	check(DriveGame.start_problem({"players": [{"name": "A"}, {"name": "B", "team": "A"}]}) != "", "Drive: keine Teams")
+	check(DriveGame.start_problem({"players": [{"name": "A"}, {"name": "B"}]}) == "", "Drive: 2 Spieler ok")
+	# Pruefsumme unabhaengig von Speichern/Laden
+	var s := new_state()
+	var reloaded := GameState.from_json(s.to_json())
+	check(DriveGame.state_hash(s) == DriveGame.state_hash(reloaded), "Pruefsumme gleich nach Speichern/Laden")
+	s.players[0]["steps_left"] = 0
+	check(DriveGame.state_hash(s) != DriveGame.state_hash(reloaded), "Pruefsumme erkennt Unterschied")
+	# Lokaler Speicher: anlegen, lesen, Version aendert sich
+	var dir := "user://test_drive_backend"
+	var b := DriveLocalBackend.new(dir)
+	var id := b.create("x.json", {"a": 1})
+	check(id != "" and b.read(id)["a"] == 1, "Lokaler Speicher: anlegen + lesen")
+	var v1 := b.version(id)
+	b.write(id, {"a": 2})
+	check(b.version(id) != v1 and b.read(id)["a"] == 2, "Lokaler Speicher: neue Version nach Schreiben")
+	check(b.read("gibtsnicht") == null and b.version("gibtsnicht") == "", "Lokaler Speicher: unbekannte ID")
+	DirAccess.remove_absolute(dir.path_join(id + ".json"))

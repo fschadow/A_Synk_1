@@ -44,6 +44,7 @@ var _load_status: Label
 var _char_page: VBoxContainer
 var _creator: CharacterCreator
 var _char_index := -1
+var _drive: DriveMenu
 
 
 func _ready() -> void:
@@ -63,6 +64,8 @@ func _ready() -> void:
 			_show_load()
 		Glob.MENU_SLOTS:
 			_show_slots()
+		Glob.MENU_DRIVE:
+			_drive.open_page()
 		_:
 			if Net.is_networked() and not Net.lobby.get("running", false):
 				_show_lobby()
@@ -199,6 +202,11 @@ func _build() -> void:
 	_load_page.add_child(_saves_box)
 	_load_status = _status_label(_load_page)
 	MenuStyle.button(_load_page, "Zurück", _back)
+
+	# --- Google Drive (asynchron) ---
+	_drive = DriveMenu.new()
+	add_child(_drive)
+	_drive.build(pages, _new_page, _show_page, _show_lobby, _lobby_page, _start_button, _back)
 
 
 ## Seite (bis zu 20 Spieler / viele Spielstaende): scrollt mit dem ganzen
@@ -337,7 +345,11 @@ func _refresh_lobby() -> void:
 		return
 	var authority := Net.is_authority()
 	var resume := Net.is_resume()
-	if Net.is_local():
+	_drive.refresh_lobby()
+	if Drive.is_host():
+		_lobby_title.text = "Drive-Spiel"
+		_lobby_info.text = "Mitspieler treten mit dem Einladungscode bei und schicken dir ihren Antwortcode. Weitere Spieler an diesem Gerät und KI sind möglich."
+	elif Net.is_local():
 		_lobby_title.text = "Neues Spiel"
 		_lobby_info.text = "Ein Spieler = Einzelspieler, mehrere = Hotseat an diesem Gerät. KI-Mitspieler sind möglich."
 	elif resume:
@@ -356,7 +368,7 @@ func _refresh_lobby() -> void:
 	_add_edit.placeholder_text = "Neuer Spieler (steigt neu ein)" if resume else "Name weiterer Spieler"
 	_ai_button.visible = authority
 	# Zugzeit darf auch beim Fortsetzen geaendert werden, die Jahreszeit-Laenge nicht.
-	_time_option.disabled = not authority
+	_time_option.disabled = not authority or Drive.is_active()
 	_time_option.select(maxi(0, Net.TURN_TIMES.find(Net.turn_time())))
 	_season_option.select(maxi(0, Net.SEASON_LENGTHS.find(Net.season_length())))
 	# Spielmodus und Schalter nur bei neuen Spielen.
@@ -553,6 +565,10 @@ func _on_status(text: String) -> void:
 
 
 func _back() -> void:
+	if _lobby_page.visible and Drive.is_active():
+		Net.leave()
+		_drive.open_page()
+		return
 	if (_lobby_page.visible or _slot_page.visible) and Net.is_networked():
 		Net.leave()
 		_show_find()

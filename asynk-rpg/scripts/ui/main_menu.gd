@@ -50,9 +50,7 @@ func _build() -> void:
 	_new_button = MenuStyle.button(_main_page, "Neues Spiel", func(): Glob.open_game_menu(Glob.MENU_NEW))
 	_load_button = MenuStyle.button(_main_page, "Spiel laden", func(): Glob.open_game_menu(Glob.MENU_LOAD))
 	MenuStyle.button(_main_page, "LAN-Spiel", func(): Glob.open_game_menu(Glob.MENU_LAN))
-	MenuStyle.button(_main_page, "Google Drive verbinden", func(): _show_info(
-		"Google Drive",
-		"Kommt bald.\n\nHier kannst du später dein Google-Drive-Konto\nverbinden, um mit Freunden über geteilte\nZugdateien zu spielen."))
+	MenuStyle.button(_main_page, "Google Drive", func(): Glob.open_game_menu(Glob.MENU_DRIVE))
 	MenuStyle.button(_main_page, "Einstellungen", _show_settings)
 	if OS.get_name() != "Web":
 		MenuStyle.button(_main_page, "Beenden", func(): get_tree().quit())

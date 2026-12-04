@@ -411,14 +411,48 @@ func load_local(save_id: String) -> String:
 	lobby["lan"] = false
 	lobby["running"] = true
 	lobby["resume"] = false
+	var drive := lobby.has("drive")
 	for p in players():
 		if not p["ai"]:
-			p["peer"] = 1
-			p["device"] = device_id
+			# Drive-Spiel: nur die eigenen Spieler steuert dieses Geraet.
+			if drive:
+				p["peer"] = 1 if p["device"] == device_id else 2
+			else:
+				p["peer"] = 1
+				p["device"] = device_id
 		p["connected"] = true
 	_start_state = data["state"]
 	_enter_game()
 	return ""
+
+
+## Drive-Spiel betreten (Mitspieler: Startstand aus der Spieldatei des Hosts).
+## l = Lobby fuer dieses Geraet (DriveGame.local_lobby) inkl. "drive".
+func start_drive(l: Dictionary, start: GameState) -> void:
+	leave()
+	mode = Mode.LOCAL
+	lobby = _normalize_lobby(l)
+	lobby["running"] = true
+	lobby["resume"] = false
+	_start_state = start
+	_enter_game()
+
+
+## Drive-Host: Mitspieler eines anderen Geraets in die Lobby aufnehmen.
+func add_remote_player(player_name: String, device: String, character: Dictionary) -> void:
+	if not is_local() or lobby["running"] or players().size() >= MAX_PLAYERS:
+		return
+	_add_player(player_name, device, 2, false, character)
+	lobby_changed.emit()
+
+
+## Drive-Mitspieler: Lobby aus der Spieldatei uebernehmen (vor dem Start).
+func set_lobby_from_drive(l: Dictionary) -> void:
+	var drive = lobby.get("drive")
+	lobby = _normalize_lobby(l)
+	if drive != null:
+		lobby["drive"] = drive
+	lobby_changed.emit()
 
 
 ## Spielstand als LAN-Spiel hosten: Lobby mit den gespeicherten Spielern.
@@ -497,6 +531,7 @@ static func _is_legacy_save(data: Dictionary) -> bool:
 ## Spiel verlassen bzw. beenden (Host: fuer alle).
 func leave() -> void:
 	_reconnecting = false
+	Drive.detach()
 	director.detach()
 	discovery.stop_host()
 	web_server.stop()
@@ -700,6 +735,8 @@ func can_start() -> bool:
 		return false
 	if is_host() and not not_ready_names().is_empty():
 		return false
+	if lobby.has("drive"):
+		return Drive.can_start()
 	return players().size() >= (1 if is_local() else 2) or is_resume()
 
 
@@ -862,6 +899,8 @@ func attach(s: GameSession) -> void:
 		_game_start.rpc(s.state.to_json(false), lobby)
 	if is_authority():
 		director.attach(s)
+		if lobby.has("drive"):
+			Drive.attach(s)
 	else:
 		var pending := _buffer.duplicate()
 		_buffer.clear()

@@ -20,6 +20,7 @@ config/icon="res://assets/icons/icon.svg"
 
 Glob="*res://scripts/core/Globals.gd"
 Net="*res://scripts/net/net.gd"
+Drive="*res://scripts/net/drive_sync.gd"
 UiScale="*res://scripts/ui/ui_scale.gd"
 
 [display]

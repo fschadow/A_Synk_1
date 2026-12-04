@@ -68,12 +68,12 @@ func _run() -> void:
 	var menu := await _wait_for_scene(Glob.MENU_SCENE)
 	check(menu != null, "Menue wurde nicht geladen")
 	var b := _buttons(menu)
-	for t in ["Weiterspielen", "Neues Spiel", "Spiel laden", "LAN-Spiel", "Google Drive verbinden", "Einstellungen", "Zurück"]:
+	for t in ["Weiterspielen", "Neues Spiel", "Spiel laden", "LAN-Spiel", "Google Drive", "Einstellungen", "Zurück"]:
 		check(b.has(t), "Button fehlt: " + t)
 	check(not b["Weiterspielen"].visible and not b["Spiel laden"].visible, "Weiterspielen/Laden sichtbar ohne Spielstand")
-	b["Google Drive verbinden"].pressed.emit()
+	menu._show_info("Test", "Meldung")
 	var back := _visible_button(menu, "Zurück")
-	check(back != null, "Drive-Seite nicht sichtbar")
+	check(back != null, "Meldungsseite nicht sichtbar")
 	if back:
 		back.pressed.emit()
 	check(b["Neues Spiel"].is_visible_in_tree(), "Zurueck zur Hauptseite klappt nicht")

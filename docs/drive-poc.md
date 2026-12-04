@@ -33,6 +33,8 @@ Geprüft:
 - Godot 4.5 headless erreicht die Drive-API mit `HTTPRequest` und bekommt eine
   saubere JSON-Antwort (getestet mit ungültigem Key, ergibt 400 "API key not valid").
 
+Umsetzung im Spiel: siehe `drive.md`.
+
 Noch **nicht** geprüft (braucht ein echtes Google-Cloud-Projekt und zwei Konten):
 - Kompletter Ablauf A schreibt, B liest. Testanleitung siehe unten.
 

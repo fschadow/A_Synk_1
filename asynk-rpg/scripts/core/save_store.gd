@@ -76,7 +76,7 @@ static func list() -> Array:
 		out.append({
 			"id": id,
 			"title": ", ".join(names),
-			"detail": "%s · Runde %d · %s" % ["LAN" if lobby.get("lan", false) else "Lokal", state.round_number, when.left(16)],
+			"detail": "%s · Runde %d · %s" % ["Drive" if lobby.has("drive") else ("LAN" if lobby.get("lan", false) else "Lokal"), state.round_number, when.left(16)],
 			"updated": data["updated"],
 			"lan": lobby.get("lan", false),
 			"playable": not MapGen.is_legacy(state.settings.get("map", {})),

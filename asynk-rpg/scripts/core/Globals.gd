@@ -20,6 +20,7 @@ const MENU_NEW := "new"      # neues lokales Spiel
 const MENU_LOAD := "load"    # Spielstand laden
 const MENU_LAN := "lan"      # LAN-Spiel suchen/eroeffnen
 const MENU_SLOTS := "slots"  # im laufenden LAN-Spiel Platz waehlen
+const MENU_DRIVE := "drive"  # asynchrones Spiel ueber Google Drive
 var menu_entry := MENU_LAN
 
 ## Oeffnet das Spiel-Menue (Lobby/Laden/LAN) auf der gewuenschten Seite.

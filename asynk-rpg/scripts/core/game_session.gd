@@ -7,7 +7,8 @@ extends Node
 ##
 ## Im LAN-Spiel (siehe Net) gehen Zug-Wuensche eines Clients erst zum Host;
 ## der Host prueft, fuehrt aus und schickt die Zuege an alle (apply_remote).
-## Spaeter kommt hier der Austausch ueber Google Drive dazu.
+## Im Drive-Spiel (siehe Drive) ist jedes Geraet lokal Autoritaet; fremde Zuege
+## kommen aus den Drive-Dateien und laufen ueber try_submit.
 
 signal game_started(state: GameState)
 signal move_applied(move: Dictionary, state: GameState)
@@ -15,6 +16,9 @@ signal turn_started(player_index: int, state: GameState)
 signal move_rejected(reason: String)
 ## Eine Karte wurde erzeugt (MapGen-Ergebnis); kommt vor game_started.
 signal map_ready(gen: Dictionary)
+## Ein Zug wurde geprueft und wird gleich ausgefuehrt (unveraendert, vor apply;
+## Drive schreibt so die eigenen Zuege mit).
+signal move_accepted(move: Dictionary)
 ## Spiel vorbei (siehe GameRules.check_winner), einmal pro Spiel.
 signal game_over(result: Dictionary)
 
@@ -376,6 +380,7 @@ func try_submit(move: Dictionary) -> String:
 	var err := GameRules.validate(state, map, move, objects)
 	if err != "":
 		return err
+	move_accepted.emit(move.duplicate(true))
 	_apply(move)
 	_save()
 	return ""

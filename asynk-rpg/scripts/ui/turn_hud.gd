@@ -50,6 +50,8 @@ var _mode_label: Label
 ## Seitenmenue ausblenden/einblenden (Knopf oben links am Menue / oben rechts in der Ecke).
 var _hide_button: Button
 var _settings_overlay: Control
+var _drive_label: Label
+var _drive_button: Button
 var _settings: SettingsPanel
 var _show_button: Button
 ## "Du bist dran": Hinweis in der Bildschirmmitte + Pling (abschaltbar, gespeichert).
@@ -223,6 +225,20 @@ func _build() -> void:
 		Net.save_setting("turn_ping", on))
 	ping.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(ping))
+	# Drive-Spiel: Stand der Abfrage und Knopf zum sofortigen Abfragen.
+	_drive_label = Label.new()
+	_drive_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_drive_label.custom_minimum_size.x = 260
+	_drive_label.modulate = Color(0.8, 0.9, 1.0)
+	_drive_label.visible = false
+	box.add_child(_drive_label)
+	_drive_button = Button.new()
+	_drive_button.text = "Drive aktualisieren"
+	_drive_button.visible = false
+	_drive_button.pressed.connect(func(): Drive.sync_now())
+	_drive_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
+	box.add_child(MenuStyle.touch(_drive_button))
+	Drive.status_changed.connect(func(t: String): _drive_label.text = "Drive: " + t)
 	var opts := Button.new()
 	opts.text = "Einstellungen"
 	opts.pressed.connect(open_settings)
@@ -380,6 +396,10 @@ func _process(_delta: float) -> void:
 
 
 func _refresh(state: GameState) -> void:
+	_drive_label.visible = Drive.is_active()
+	_drive_button.visible = Drive.is_active()
+	if Drive.is_active() and _drive_label.text == "":
+		_drive_label.text = "Drive: " + Drive.status
 	var me := state.current()
 	var who: String = me["name"]
 	var group := state.group(state.turn_player)
