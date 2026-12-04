@@ -14,7 +14,8 @@ extends Node
 static var BASE := OS.get_environment("ASYNK_GOOGLE_API") if OS.get_environment("ASYNK_GOOGLE_API") != "" else "https://www.googleapis.com"
 static var API := BASE + "/drive/v3/files"
 static var UPLOAD := BASE + "/upload/drive/v3/files"
-const SCOPE := "https://www.googleapis.com/auth/drive.file"
+const PUBLIC_DOWNLOAD := "https://drive.usercontent.google.com/download?id=%s&export=download"
+const SCOPE :="https://www.googleapis.com/auth/drive.file"
 const BOUNDARY := "asynk_boundary_7f3a"
 
 ## OAuth-Access-Token (nur zum Schreiben der eigenen Datei).
@@ -88,6 +89,10 @@ func read_public_json(file_id: String) -> Variant:
 		HTTPClient.METHOD_GET, PackedStringArray())
 	# Google sperrt anonyme Downloads bei vielen Abfragen zeitweise ("Sorry..."-
 	# Seite, 403). Angemeldet klappt es dann meist noch mit dem eigenen Token.
+	# Dann der normale oeffentliche Download-Link (ohne Schluessel; funktioniert
+	# auch fuer Dateien anderer Konten, die das Token mit drive.file nicht sieht).
+	if not res.ok and BASE.begins_with("https://www.googleapis.com"):
+		res = await _request(PUBLIC_DOWNLOAD % file_id, HTTPClient.METHOD_GET, PackedStringArray())
 	if not res.ok and access_token != "":
 		res = await _request(API + "/%s?alt=media&key=%s" % [file_id, api_key],
 			HTTPClient.METHOD_GET, _auth_headers())

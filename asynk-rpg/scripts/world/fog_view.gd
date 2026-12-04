@@ -44,7 +44,7 @@ func _ready() -> void:
 
 ## Wessen Sicht wird gezeigt? -1 = alles sichtbar.
 func viewer(state: GameState) -> int:
-	if Net.is_networked():
+	if Net.has_remote_players():
 		if Net.controls(state.current_player):
 			return state.current_player
 		for i in state.players.size():

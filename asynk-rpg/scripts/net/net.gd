@@ -228,6 +228,12 @@ func is_networked() -> bool:
 	return mode == Mode.HOST or mode == Mode.CLIENT
 
 
+## Mitspieler an anderen Geraeten (LAN oder Drive): jedes Geraet zeigt nur
+## die Sicht seiner eigenen Spieler, nie die des Spielers am Zug.
+func has_remote_players() -> bool:
+	return is_networked() or Drive.is_active()
+
+
 func is_local() -> bool:
 	return mode == Mode.LOCAL
 

@@ -231,6 +231,9 @@ func _guest() -> void:
 		return
 	check(Net.controls(1) and not Net.controls(0) and Net.is_ai(2), "Gast steuert nur Spieler 2")
 	check(not Net.session.request_end_turn(), "Gast darf nicht fuer Hanna beenden")
+	var fog := FogView.new()
+	check(state().current_player == 0 and fog.viewer(state()) == 1, "Nebel: Gast sieht nur seine eigene Sicht, nicht die von Hanna")
+	fog.free()
 	check(await wait_until(func(): return state().current_player == 1, 30.0), "Hannas Zug angekommen")
 	await get_tree().create_timer(0.3).timeout
 	play_turn("Gast")

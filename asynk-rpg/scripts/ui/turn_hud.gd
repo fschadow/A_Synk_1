@@ -422,7 +422,7 @@ func _refresh(state: GameState) -> void:
 	if Net.is_active():
 		if group.size() > 1:
 			pass
-		elif Net.is_networked() and Net.controls(state.current_player):
+		elif Net.has_remote_players() and Net.controls(state.current_player):
 			who += " (du)"
 		elif Net.is_ai(state.current_player):
 			who += " (KI)"
