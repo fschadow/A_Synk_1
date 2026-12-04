@@ -218,7 +218,9 @@ func _on_login_code(user_code: String, url: String) -> void:
 	_code_url = url
 	_code_label.text = user_code
 	_code_box.visible = true
-	_status.text = "Warte auf die Freigabe bei Google …"
+	# Code gleich in die Zwischenablage: auf der Google-Seite nur noch einfuegen.
+	DisplayServer.clipboard_set(user_code)
+	_status.text = "Code ist kopiert – auf der Google-Seite einfügen. Warte auf die Freigabe …"
 	OS.shell_open(url)
 
 

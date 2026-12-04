@@ -126,6 +126,10 @@ func _poll_device(device_code: String, interval: int, expires_in: int) -> void:
 		if err == "slow_down":
 			interval += 5
 			continue
+		# Keine Google-Antwort (Netz weg, App kurz im Hintergrund waehrend der
+		# Anmeldung im Browser): weiter warten statt abbrechen.
+		if err.is_empty():
+			continue
 		_polling = false
 		login_finished.emit(false, "Anmeldung abgebrochen: " + _error_text(res))
 		return
