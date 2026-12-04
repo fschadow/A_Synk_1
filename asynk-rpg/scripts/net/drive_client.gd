@@ -86,6 +86,11 @@ func share_anyone_with_link(file_id: String) -> bool:
 func read_public_json(file_id: String) -> Variant:
 	var res := await _request(API + "/%s?alt=media&key=%s" % [file_id, api_key],
 		HTTPClient.METHOD_GET, PackedStringArray())
+	# Google sperrt anonyme Downloads bei vielen Abfragen zeitweise ("Sorry..."-
+	# Seite, 403). Angemeldet klappt es dann meist noch mit dem eigenen Token.
+	if not res.ok and access_token != "":
+		res = await _request(API + "/%s?alt=media&key=%s" % [file_id, api_key],
+			HTTPClient.METHOD_GET, _auth_headers())
 	if not res.ok:
 		push_warning("read_public_json: %d %s" % [res.code, res.text])
 		return null

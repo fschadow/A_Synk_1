@@ -54,6 +54,10 @@ func write(id: String, data: Dictionary) -> bool:
 
 func read(id: String) -> Variant:
 	_client.api_key = _auth.config["api_key"]
+	var t := ""
+	if _auth.is_logged_in():
+		t = await _auth.token()
+	_client.access_token = t
 	var d = await _client.read_public_json(id.strip_edges())
 	if not d is Dictionary:
 		last_error = "Datei nicht gefunden oder nicht freigegeben."

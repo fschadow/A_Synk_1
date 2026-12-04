@@ -53,9 +53,13 @@ func _run() -> void:
 	ok(back is Dictionary and back.get("name") == "Test", "Inhalt nur mit API-Schluessel gelesen und entschluesselt")
 	ok(raw is Dictionary and not JSON.stringify(raw).contains("Test"), "Ohne Schluessel nicht lesbar")
 	data["name"] = "Test2"
-	ok(await b.write(id, DriveGame.seal(data, key)), "Ueberschrieben")
+	var written: bool = await b.write(id, DriveGame.seal(data, key))
+	ok(written, "Ueberschrieben")
 	var v2: String = await b.version(id)
-	ok(v2 != "" and v2 != v1, "Neue Version erkannt (%s -> %s)" % [v1, v2])
+	# Godot 4.7.2: hier lieferte v2 != "" nach mehreren awaits ein
+	# GDScriptFunctionState statt bool, daher is_empty().
+	var changed: bool = not v2.is_empty() and v2 != v1
+	ok(changed, "Neue Version erkannt (%s -> %s)" % [v1, v2])
 	_end()
 
 

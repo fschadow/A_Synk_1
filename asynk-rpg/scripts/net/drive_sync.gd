@@ -391,7 +391,11 @@ func _poll() -> void:
 
 ## Eigene Datei hochladen (wenn sich etwas geaendert hat).
 func _upload() -> bool:
-	if not is_active() or _uploading:
+	if not is_active():
+		return false
+	if _uploading:
+		# Laeuft schon: gleich danach noch einmal (neuer Zug kam dazu).
+		_upload_left = 0.5
 		return false
 	var m := meta()
 	if str(m.get("my_file", "")) == "":
@@ -413,6 +417,7 @@ func _upload() -> bool:
 		return false
 	if not ok:
 		m["dirty"] = true
+		_upload_left = 5.0
 		_set_status("Hochladen fehlgeschlagen, neuer Versuch gleich: " + b.last_error)
 		return false
 	if _session:

@@ -60,8 +60,11 @@ Drive-Seiten in `test_ui_fit`.
 ## Schnelltest mit echtem Google (nach der Einrichtung)
 
 ```
-G:A_Synk_1godot-console.cmd --path asynk-rpg -s res://tests/drive_smoke.gd
+G:\A_Synk_1\godot-console.cmd --path asynk-rpg -s res://tests/drive_smoke.gd
 ```
+
+Danach ganzes Spiel mit zwei Prozessen gegen echtes Google (nutzt die Anmeldung aus dem
+Schnelltest): `ASYNK_DRIVE_REAL=1 tests/run_drive_test.sh` (auch mit `ASYNK_DRIVE_TEAM=1`).
 
 Meldet an (Code im Browser), legt eine verschlüsselte Testdatei an, liest sie ohne
 Anmeldung nur mit dem API-Schlüssel, überschreibt sie und prüft die neue Version.
@@ -69,9 +72,14 @@ Danach zwei Geräte/Fenster: Spiel eröffnen, Einladungscode schicken, beitreten
 
 ## Grenzen / offen
 
-- Mit echtem Google-Konto noch nicht getestet (Cloud-Projekt fehlt). Geprüft: kompletter
-  Google-Codepfad gegen den Nachbau, echte Google-Endpunkte antworten wie erwartet
-  (ungültiger Schlüssel/Client werden sauber gemeldet).
+- Cloud-Projekt `asynk-rpg` eingerichtet (2026-12-04, Status „Test“), Werte in
+  `drive_config.json`. Schnelltest und Zwei-Prozess-Spiel (auch Team) gegen echtes Google
+  bestanden. Zwei verschiedene Google-Konten/Geräte noch nicht von Hand getestet.
+- Google sperrt anonyme Downloads (`alt=media` nur mit API-Schlüssel) zeitweise, wenn
+  sehr oft abgefragt wird (403 „Sorry…“-Seite, im Test bei 0,5–1 s Takt). Dann wird
+  mit dem eigenen Anmelde-Token gelesen. Im Spiel wird nur alle 20 s abgefragt.
+- Godot 4.7.2: In `drive_smoke.gd` lieferte `v2 != ""` nach mehreren `await` ein
+  `GDScriptFunctionState` statt `bool` (nicht nachgebaut); dort `is_empty()`.
 - Godot 4.7.2 stürzte ab, wenn nach einer `await`-Kette ein Ausdruck wie
   `_session.state.current()["name"]` über zwei Zeilen im Format-Array stand; in
   `drive_sync.gd` deshalb erst in Variablen zerlegt.

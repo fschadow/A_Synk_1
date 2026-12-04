@@ -12,6 +12,8 @@ extends Node
 ## dazwischen beendet der Gast die App und setzt den Spielstand fort.
 ## Am Ende vergleicht das Skript beide Spielstaende.
 
+## Abfrage-Takt; echtes Google drosselt bei zu schnellem Abfragen.
+var _poll := 0.5
 var _failures := 0
 var _role := ""
 var _dir := ""
@@ -35,7 +37,9 @@ func _ready() -> void:
 	SaveStore.clear_all()
 	Net.save_setting("drive_join", {})
 	Drive.poll_seconds = 0.5
-	if OS.get_environment("ASYNK_GOOGLE_API") != "":
+	if OS.get_environment("ASYNK_DRIVE_REAL") != "":
+		_use_real_google()
+	elif OS.get_environment("ASYNK_GOOGLE_API") != "":
 		await _login_google()
 	else:
 		Drive.use_backend(DriveLocalBackend.new(_dir))
@@ -76,6 +80,20 @@ func _login_google() -> void:
 	check(got_code[0] != "", "Geraete-Code angezeigt")
 	check(not done.is_empty() and done[0][0], "Mit Google angemeldet")
 	check(Drive.auth.is_logged_in() and b.can_write(), "Schreiben erlaubt")
+	Drive.use_backend(b)
+
+
+## ASYNK_DRIVE_REAL=1: echtes Google mit drive_config.json und der Anmeldung
+## aus tests/drive_smoke.gd (user://drive_auth.cfg); beide Prozesse nutzen sie.
+func _use_real_google() -> void:
+	_poll = 3.0
+	Drive.poll_seconds = _poll
+	var tokens := "user://test_drive_auth_%s.cfg" % _role
+	DirAccess.copy_absolute(ProjectSettings.globalize_path("user://drive_auth.cfg"), ProjectSettings.globalize_path(tokens))
+	Drive.auth.use_tokens(tokens)
+	var b := Drive.backend(Drive.BACKEND_GOOGLE)
+	check(Drive.auth.is_configured() and Drive.auth.is_logged_in() and b.can_write(),
+		"Echtes Google: eingerichtet und angemeldet (vorher tests/drive_smoke.gd laufen lassen)")
 	Drive.use_backend(b)
 
 
@@ -174,9 +192,9 @@ func _host() -> void:
 	check(await wait_until(func(): return state().round_number == 4 and state().current_player == 0, 30.0),
 		"KI hat fuer den Gast und fuer sich gezogen -> Runde 4")
 	check(not Net.is_ai(1) and int(Drive.meta().get("takeover", -1)) == -1, "Vertretung beendet, Gast wieder Mensch")
-	Drive.poll_seconds = 0.5
+	Drive.poll_seconds = _poll
 	Drive._poll_left = 0.0
-	await get_tree().create_timer(2.0).timeout
+	await _uploaded()
 	check(state().round_number == 4 and state().current_player == 0, "Veraltete Gast-Zuege nicht uebernommen")
 	check(await wait_until(func(): return _read("guest_done.txt") != "", 30.0), "Gast hat zurueckgerollt")
 	await get_tree().create_timer(1.0).timeout
@@ -233,7 +251,7 @@ func _guest() -> void:
 	play_turn("Gast")
 	check(await wait_until(func(): return state().round_number == 3 and state().current_player == 0, 30.0),
 		"Runde 3")
-	await get_tree().create_timer(2.0).timeout
+	await _uploaded()
 	check(not Drive.status.contains("weicht ab"), "Keine Abweichung gemeldet (%s)" % Drive.status)
 	# Runde 3: ziehen, aber nicht beenden; der Host vertritt uns inzwischen.
 	check(await wait_until(func(): return _read("host_r3.txt") != "" and state().current_player == 1, 60.0), "Runde 3: Gast dran")
@@ -254,7 +272,7 @@ func _guest() -> void:
 		if int(e[1]["round"]) == 3:
 			stale += 1
 	check(stale == 0, "Eigene Zuege aus Runde 3 verworfen")
-	await get_tree().create_timer(2.0).timeout
+	await _uploaded()
 	_write("guest_done.txt", "1")
 	_write("state_%s.json" % _role, JSON.stringify(state().to_dict(), "	", true))
 	print("SUMMARY:", summary(state()))
@@ -327,5 +345,11 @@ func _guest_team() -> void:
 		_team_turn_done("Gast")
 	check(await wait_until(func(): return state().round_number == 3 and DriveGame.drive_actor(state()) == 0, 60.0),
 		"KI hat gezogen -> Runde 3")
-	await get_tree().create_timer(2.0).timeout
+	await _uploaded()
 	print("SUMMARY:", summary(state()))
+
+
+## Warten, bis der letzte eigene Zug hochgeladen ist (echtes Google braucht dafuer Sekunden).
+func _uploaded() -> void:
+	await get_tree().create_timer(2.0).timeout
+	await wait_until(func(): return not Drive._uploading and not Drive.meta().get("dirty", false), 30.0)
