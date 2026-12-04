@@ -18,11 +18,14 @@ signal login_code(user_code: String, url: String)
 signal login_finished(ok: bool, message: String)
 
 const SCOPE := "https://www.googleapis.com/auth/drive.file"
-const DEVICE_URL := "https://oauth2.googleapis.com/device/code"
-const TOKEN_URL := "https://oauth2.googleapis.com/token"
+## Tests: ASYNK_GOOGLE_OAUTH = nachgebauter Server.
+static var OAUTH := OS.get_environment("ASYNK_GOOGLE_OAUTH") if OS.get_environment("ASYNK_GOOGLE_OAUTH") != "" else "https://oauth2.googleapis.com"
+static var DEVICE_URL := OAUTH + "/device/code"
+static var TOKEN_URL := OAUTH + "/token"
 const CONFIG_RES := "res://drive_config.json"
 const CONFIG_USER := "user://drive_config.json"
-const TOKENS := "user://drive_auth.cfg"
+## Datei fuer das Refresh-Token (Tests: eine je Prozess).
+var tokens_path := "user://drive_auth.cfg"
 
 var config := {"api_key": "", "client_id": "", "client_secret": "", "web_client_id": ""}
 var _access := ""
@@ -35,7 +38,17 @@ var _web: GoogleAuthWeb
 func _ready() -> void:
 	load_config()
 	var cfg := ConfigFile.new()
-	if cfg.load(TOKENS) == OK:
+	if cfg.load(tokens_path) == OK:
+		_refresh = str(cfg.get_value("google", "refresh_token", ""))
+
+
+## Andere Token-Datei benutzen (Tests: eine je Prozess) und neu einlesen.
+func use_tokens(path: String) -> void:
+	tokens_path = path
+	_access = ""
+	_refresh = ""
+	var cfg := ConfigFile.new()
+	if cfg.load(tokens_path) == OK:
 		_refresh = str(cfg.get_value("google", "refresh_token", ""))
 
 
@@ -96,7 +109,7 @@ func start_login() -> void:
 	var d: Dictionary = res["data"]
 	var url := str(d.get("verification_url", d.get("verification_uri", "https://www.google.com/device")))
 	login_code.emit(str(d.get("user_code", "")), url)
-	_poll_device(str(d.get("device_code", "")), maxi(5, int(d.get("interval", 5))), int(d.get("expires_in", 900)))
+	_poll_device(str(d.get("device_code", "")), maxi(1, int(d.get("interval", 5))), int(d.get("expires_in", 900)))
 
 
 func cancel_login() -> void:
@@ -158,7 +171,7 @@ func _take_tokens(d: Dictionary) -> void:
 func _store_refresh() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("google", "refresh_token", _refresh)
-	cfg.save(TOKENS)
+	cfg.save(tokens_path)
 
 
 func _web_login() -> void:

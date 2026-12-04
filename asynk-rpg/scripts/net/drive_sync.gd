@@ -440,9 +440,13 @@ func _sync() -> int:
 	if n > 0:
 		_session.update_actor()
 		_set_status("%d neue Züge geladen." % n)
-	elif not Net.controls(_session.state.current_player):
-		_set_status("Warte auf %s … (zuletzt geprüft %s)" % [_session.state.current()["name"],
-			Time.get_time_string_from_system().left(5)])
+	else:
+		var st := _session.state
+		var cur := st.current_player
+		if not Net.controls(cur):
+			var who := str(st.players[cur].get("name", "?"))
+			var when := Time.get_time_string_from_system().left(5)
+			_set_status("Warte auf %s … (zuletzt geprüft %s)" % [who, when])
 	return n
 
 

@@ -34,8 +34,11 @@ func _ready() -> void:
 	SaveStore.dir = "user://test_saves_drive_" + _role
 	SaveStore.clear_all()
 	Net.save_setting("drive_join", {})
-	Drive.use_backend(DriveLocalBackend.new(_dir))
 	Drive.poll_seconds = 0.5
+	if OS.get_environment("ASYNK_GOOGLE_API") != "":
+		await _login_google()
+	else:
+		Drive.use_backend(DriveLocalBackend.new(_dir))
 	if _dir == "":
 		check(false, "ASYNK_DRIVE_DIR fehlt")
 	elif _role == "host":
@@ -47,6 +50,29 @@ func _ready() -> void:
 	print("[%s] Drive-Test: %s" % [_role, "OK" if _failures == 0 else "%d Fehler" % _failures])
 	Net.leave()
 	get_tree().quit(1 if _failures > 0 else 0)
+
+
+## Google-Weg gegen den nachgebauten Server (tests/fake_google.py): Geraete-
+## Anmeldung wie in der App, danach laeuft alles ueber DriveRestBackend.
+func _login_google() -> void:
+	Drive.auth.config = {"api_key": "test-api-key", "client_id": "test-client.apps.googleusercontent.com",
+		"client_secret": "test-secret", "web_client_id": ""}
+	var tokens := "user://test_drive_auth_%s.cfg" % _role
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tokens))
+	Drive.auth.use_tokens(tokens)
+	check(Drive.auth.is_configured() and not Drive.auth.is_logged_in(), "Google: eingerichtet, nicht angemeldet")
+	var b := Drive.backend(Drive.BACKEND_GOOGLE)
+	check(b is DriveRestBackend and not b.can_write(), "Google-Speicher braucht Anmeldung")
+	var got_code := [""]
+	Drive.auth.login_code.connect(func(code, _url): got_code[0] = code)
+	var done := []
+	Drive.auth.login_finished.connect(func(ok, msg): done.append([ok, msg]))
+	Drive.auth.start_login()
+	check(await wait_until(func(): return not done.is_empty(), 20.0), "Anmeldung abgeschlossen")
+	check(got_code[0] != "", "Geraete-Code angezeigt")
+	check(not done.is_empty() and done[0][0], "Mit Google angemeldet")
+	check(Drive.auth.is_logged_in() and b.can_write(), "Schreiben erlaubt")
+	Drive.use_backend(b)
 
 
 func wait_until(cond: Callable, timeout: float) -> bool:

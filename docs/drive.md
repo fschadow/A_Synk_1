@@ -25,7 +25,10 @@ Stand 2026-12-04. Hintergrund und Recherche: `drive-poc.md`.
 Code: `scripts/net/drive_game.gd` (Datenformat, Logik, getestet), `drive_sync.gd`
 (Autoload `Drive`), `drive_auth.gd` (Anmeldung), `drive_*_backend.gd` (Google / Ordner),
 `scripts/ui/drive_menu.gd` (Menü). Tests: `tests/run_drive_test.sh` (zwei Prozesse),
-`test_drive_game` in `test_rules.gd`, Drive-Seiten in `test_ui_fit`.
+`tests/run_drive_google_test.sh` (dasselbe über den Google-Codepfad gegen den nachgebauten
+Server `tests/fake_google.py`: Geräte-Anmeldung, Token-Erneuerung, Hochladen, Freigeben,
+öffentlich Lesen, mit Googles Regeln für `drive.file`), `test_drive_game` in `test_rules.gd`,
+Drive-Seiten in `test_ui_fit`.
 
 ## Einrichtung (einmalig, ca. 20 Minuten, braucht ein Google-Konto)
 
@@ -46,8 +49,12 @@ Code: `scripts/net/drive_game.gd` (Datenformat, Logik, getestet), `drive_sync.gd
 
 ## Grenzen / offen
 
-- Ende-zu-Ende mit echtem Google-Konto noch nicht getestet (kein Cloud-Projekt vorhanden).
-  Geprüft: Aufrufe erreichen Google, Fehlerfälle werden sauber gemeldet.
+- Mit echtem Google-Konto noch nicht getestet (Cloud-Projekt fehlt). Geprüft: kompletter
+  Google-Codepfad gegen den Nachbau, echte Google-Endpunkte antworten wie erwartet
+  (ungültiger Schlüssel/Client werden sauber gemeldet).
+- Godot 4.7.2 stürzte ab, wenn nach einer `await`-Kette ein Ausdruck wie
+  `_session.state.current()["name"]` über zwei Zeilen im Format-Array stand; in
+  `drive_sync.gd` deshalb erst in Variablen zerlegt.
 - Keine Teams im Drive-Spiel (Team-Züge laufen gleichzeitig, das passt nicht zur
   fortlaufenden Zugnummer). Keine Zugzeit.
 - Codes werden von Hand geschickt (Messenger). Spätere Verbesserung: Push über kleinen Dienst.

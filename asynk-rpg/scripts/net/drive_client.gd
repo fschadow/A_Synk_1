@@ -10,8 +10,10 @@
 class_name DriveClient
 extends Node
 
-const API := "https://www.googleapis.com/drive/v3/files"
-const UPLOAD := "https://www.googleapis.com/upload/drive/v3/files"
+## Basis-Adresse der Google-API (Tests: ASYNK_GOOGLE_API = nachgebauter Server).
+static var BASE := OS.get_environment("ASYNK_GOOGLE_API") if OS.get_environment("ASYNK_GOOGLE_API") != "" else "https://www.googleapis.com"
+static var API := BASE + "/drive/v3/files"
+static var UPLOAD := BASE + "/upload/drive/v3/files"
 const SCOPE := "https://www.googleapis.com/auth/drive.file"
 const BOUNDARY := "asynk_boundary_7f3a"
 
