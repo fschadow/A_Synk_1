@@ -68,7 +68,7 @@ func _ready() -> void:
 	for h in ["Rohstoff", "Ich gebe", "Ich möchte"]:
 		_text(grid, h, Color("7a5a44"))
 	for item in ResourceConfig.ITEMS:
-		_text(grid, ResourceConfig.ITEM_NAMES[item])
+		grid.add_child(MenuStyle.item_row(item, Color("2d1d14"), 16, 22))
 		var g := SpinBox.new()
 		grid.add_child(g)
 		_give_spins[item] = g

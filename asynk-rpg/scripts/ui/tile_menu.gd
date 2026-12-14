@@ -1,18 +1,23 @@
 class_name TileMenu
 extends PanelContainer
 ## Kleines Kontextmenue an einem Feld (Auswahl-Modus): alle Aktionen, die dort
-## moeglich sind, touchgross. Nicht moegliche Aktionen sind ausgegraut und
-## nennen den Grund. Die Eintraege kommen aus GameRules.actions_at; das Menue
+## moeglich sind, touchgross. Nicht moegliche Aktionen sind ausgegraut (mit
+## Sperr-Zeichen) und nennen beim Antippen den Grund. Die Eintraege kommen aus GameRules.actions_at; das Menue
 ## meldet nur die Wahl (chosen), ausgefuehrt wird in der Welt. Ein normales
 ## Control (kein Popup-Fenster), damit es mit der UI-Skalierung mitgeht; ein
 ## Tipp daneben schliesst es (macht die Welt).
 
 signal chosen(entry: Dictionary, cell: Vector2i)
+## Ein ausgegrauter Eintrag wurde angetippt: Grund, warum es nicht geht.
+signal refused(reason: String)
+
+const BLOCKED_ICON := preload("res://assets/icons/blocked.svg")
 
 var cell := Vector2i.ZERO
 var _box: VBoxContainer
 var _title: Label
 var _scroll: AutoScroll
+var _why: Label
 
 
 func _ready() -> void:
@@ -35,6 +40,7 @@ func _ready() -> void:
 ## Menue mit diesen Eintraegen an der Bildschirmposition oeffnen.
 func open(entries: Array, at_cell: Vector2i, screen_pos: Vector2, title: String = "") -> void:
 	cell = at_cell
+	Sfx.play("menu_open")
 	for c in _box.get_children():
 		if c != _title:
 			_box.remove_child(c)
@@ -50,22 +56,32 @@ func open(entries: Array, at_cell: Vector2i, screen_pos: Vector2, title: String 
 		var b := Button.new()
 		b.text = e["text"]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.disabled = not e["enabled"]
-		b.tooltip_text = e.get("reason", "")
 		b.add_theme_font_size_override("font_size", 20)
 		MenuStyle.touch(b)
 		b.custom_minimum_size.x = 240
 		b.set_meta("id", e["id"])
-		b.pressed.connect(func():
-			close()
-			chosen.emit(e, cell))
+		b.set_meta("enabled", e["enabled"])
+		if e["enabled"]:
+			b.pressed.connect(func():
+				close()
+				chosen.emit(e, cell))
+		else:
+			# Nicht moeglich: ausgegraut mit Sperr-Zeichen; Antippen nennt den Grund
+			# (am PC auch als Tooltip). Das Menue bleibt offen.
+			b.icon = BLOCKED_ICON
+			b.expand_icon = false
+			b.add_theme_constant_override("icon_max_width", 22)
+			b.modulate = Color(1, 1, 1, 0.55)
+			b.tooltip_text = e.get("reason", "")
+			b.pressed.connect(func(): _refuse(str(e.get("reason", ""))))
 		_box.add_child(b)
-		if not e["enabled"] and e.get("reason", "") != "":
-			var why := Label.new()
-			why.text = "   " + e["reason"]
-			why.add_theme_font_size_override("font_size", 15)
-			why.modulate = Color(1, 0.75, 0.5)
-			_box.add_child(why)
+	_why = Label.new()
+	_why.add_theme_font_size_override("font_size", 16)
+	_why.modulate = Color(1, 0.75, 0.5)
+	_why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_why.custom_minimum_size.x = 240
+	_why.visible = false
+	_box.add_child(_why)
 	# Neben dem Finger oeffnen, aber im Fenster bleiben.
 	size = Vector2.ZERO
 	visible = true
@@ -76,6 +92,19 @@ func open(entries: Array, at_cell: Vector2i, screen_pos: Vector2, title: String 
 	pos.x = clampf(pos.x, 8, maxf(8, vp.x - sz.x - 8))
 	pos.y = clampf(pos.y, 8, maxf(8, vp.y - sz.y - 8))
 	position = pos
+
+
+func _refuse(reason: String) -> void:
+	if reason == "":
+		reason = "Geht hier nicht"
+	_why.text = reason
+	_why.visible = true
+	refused.emit(reason)
+
+
+## Grund der zuletzt angetippten gesperrten Aktion ("" = keiner).
+func refusal_text() -> String:
+	return _why.text if _why != null and _why.visible else ""
 
 
 func close() -> void:
@@ -90,7 +119,7 @@ func covers(screen_pos: Vector2) -> bool:
 ## Fuer Tests: Eintrag mit dieser id waehlen (als waere er angetippt worden).
 func choose(id: String) -> bool:
 	for b in _box.get_children():
-		if b is Button and not b.disabled and b.get_meta("id", "") == id:
+		if b is Button and b.get_meta("enabled", false) and b.get_meta("id", "") == id:
 			b.pressed.emit()
 			return true
 	return false

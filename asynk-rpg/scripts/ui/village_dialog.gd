@@ -208,6 +208,9 @@ func _refresh() -> void:
 		var b := _button(_gifts, "%s (+%d)" % [ResourceConfig.ITEM_NAMES[item], points],
 			func(): _session.request_tribe(GameRules.TYPE_GIFT, _village_id, {"item": it, "amount": 1}))
 		b.disabled = _check(GameRules.TYPE_GIFT, {"item": item, "amount": 1}) != ""
+		b.icon = MenuStyle.item_texture(item)
+		b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width", 22)
 	if _gifts.get_child_count() == 0:
 		_label(_gifts, 14, Color("7a5a44")).text = "Du hast nichts dabei."
 	# Handel

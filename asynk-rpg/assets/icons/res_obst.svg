@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- obst (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 12 C14 7 5 11 6 23 C7 32 13 36 17 34 C19 33 21 33 23 34 C27 36 33 32 34 23 C35 11 26 7 20 12 Z" fill="#d93a2f"/>
+    <path d="M20 12 C20 9 21 7 23 5" fill="none"/>
+    <path d="M23 9 C25 3 32 3 34 5 C32 10 27 11 23 9 Z" fill="#5fa03a"/>
+    <path d="M11 17 C12 14 14 13 16 13" fill="none" stroke="#f4a09a" stroke-width="2"/>
+  </g>
+</svg>

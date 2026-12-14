@@ -8,6 +8,7 @@ extends Node2D
 @onready var Hud := %TurnHud
 var StartMousPos: Vector2
 var _fell_dialog: ConfirmationDialog
+var _quit_dialog: ConfirmationDialog
 var _pending_fell := Vector2i.ZERO
 var _start_zoom: Vector2
 var _cam_tween: Tween
@@ -25,7 +26,17 @@ var _sheet: CharacterSheet
 var _trade: TradeDialog
 var _team: TeamDialog
 var tile_info: TileInfoPanel
+var event_log: EventLog
 var _tap_armed := false
+var _press_ms := 0
+var _pointer := Vector2.ZERO
+var _last_tap_ms := 0
+var _last_tap_cell := Vector2i(2147483647, 0)
+var _last_tap_pos := Vector2.ZERO
+## Dorf, dessen Dialog bei Ankunft am Nachbarfeld aufgehen soll ("" = keins).
+var _pending_village := ""
+const LONG_PRESS_MS := 550
+const DOUBLE_TAP_MS := 400
 ## Begann der letzte Druck/Finger auf der Karte (nicht auf einem Menue)?
 var _press_on_world := false
 
@@ -35,6 +46,10 @@ func _ready() -> void:
 	Session.turn_started.connect(_on_turn_started)
 	Hud.focus_requested.connect(focus_on_player)
 	Session.move_applied.connect(_maybe_auto_end)
+	Session.move_applied.connect(_check_pending_village)
+	Session.turn_started.connect(func(_p, _s): _pending_village = "")
+	# Jede Ablehnung ("geht nicht") mit kurzem Ton.
+	Session.move_rejected.connect(func(_r): Sfx.play("error"))
 	# Android-Zurueck-Taste fuehrt im Spiel ins Hauptmenue statt die App zu schliessen.
 	get_tree().set_quit_on_go_back(false)
 	_fell_dialog = ConfirmationDialog.new()
@@ -44,6 +59,14 @@ func _ready() -> void:
 	_fell_dialog.cancel_button_text = "Abbrechen"
 	_fell_dialog.confirmed.connect(func(): Session.request_action(_pending_fell, ResourceConfig.ACT_FELL))
 	$CanvasLayer.add_child(_fell_dialog)
+	_quit_dialog = ConfirmationDialog.new()
+	_quit_dialog.title = "Spiel verlassen?"
+	_quit_dialog.dialog_text = "Zurück ins Hauptmenü?\nDer Spielstand wird gespeichert."
+	_quit_dialog.ok_button_text = "Verlassen"
+	_quit_dialog.cancel_button_text = "Weiterspielen"
+	_quit_dialog.confirmed.connect(_quit_now)
+	$CanvasLayer.add_child(_quit_dialog)
+	Hud.menu_requested.connect(ask_quit)
 	weather_view = WeatherView.new()
 	weather_view.name = "WeatherView"
 	add_child(weather_view)
@@ -76,6 +99,11 @@ func _ready() -> void:
 	village_view.name = "VillageView"
 	add_child(village_view)
 	tile_info.setup(Session, fog)
+	event_log = EventLog.new()
+	event_log.name = "EventLog"
+	$CanvasLayer.add_child(event_log)
+	event_log.wait_while = func(): return Hud.is_blocking()
+	event_log.setup(Session)
 	resource_pips = ResourcePips.new()
 	resource_pips.name = "ResourcePips"
 	add_child(resource_pips)
@@ -86,6 +114,7 @@ func _ready() -> void:
 	tile_menu = TileMenu.new()
 	tile_menu.name = "TileMenu"
 	tile_menu.chosen.connect(_on_menu_chosen)
+	tile_menu.refused.connect(_refuse)
 	$CanvasLayer.add_child(tile_menu)
 	Session.turn_started.connect(func(_p, _s): tile_menu.close())
 	path_preview = PathPreview.new()
@@ -98,10 +127,67 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if Hud.is_settings_open():
-			Hud.close_settings()
-		else:
-			Glob.go_to_menu()
+		handle_back()
+
+
+## ESC (PC) bzw. Zurueck-Taste (Android): zuerst das oberste offene Fenster
+## schliessen, ist keins offen, fragen, ob man das Spiel verlassen will.
+func handle_back() -> void:
+	if _quit_dialog.visible:
+		_quit_dialog.hide()
+	elif _fell_dialog.visible:
+		_fell_dialog.hide()
+	elif Hud.is_settings_open():
+		Hud.close_settings()
+	elif _village_dialog.visible:
+		_village_dialog.close()
+	elif _store_dialog.visible:
+		_store_dialog.close()
+	elif _sheet.visible or _trade.visible or _team.visible:
+		_sheet.visible = false
+		_trade.visible = false
+		_team.visible = false
+	elif tile_menu.visible:
+		tile_menu.close()
+		path_preview.clear()
+	elif tile_info.visible:
+		tile_info.hide_info()
+	elif event_log.visible:
+		event_log.dismiss()
+	elif Hud.is_blocking():
+		return  # "Gerät weitergeben" / Spielende: hier nicht verlassen
+	else:
+		ask_quit()
+
+
+## "Spiel verlassen?" – bei Ja wird gespeichert und ins Hauptmenue gewechselt.
+func ask_quit() -> void:
+	Sfx.play("menu_open")
+	_quit_dialog.popup_centered()
+
+
+func _quit_now() -> void:
+	Session.save_now()
+	Glob.go_to_menu()
+
+
+## Tastenkuerzel am PC (stehen auch an den Knoepfen im Seitenmenue).
+func _shortcut(keycode: Key) -> bool:
+	match keycode:
+		KEY_E:
+			if Session.state and Net.controls(Session.state.current_player):
+				Session.request_end_turn()
+			return true
+		KEY_I:
+			_sheet.open()
+			return true
+		KEY_L:
+			if _at_own_camp(Session.state.players[Net.viewer(Session.state)]["camp"]):
+				_store_dialog.open()
+			else:
+				Session.move_rejected.emit("Das Lager öffnet sich nur, wenn du in deinem Lager stehst.")
+			return true
+	return false
 
 
 func _blocked() -> bool:
@@ -113,6 +199,10 @@ func _blocked() -> bool:
 ## dass ein Druck begonnen hat. Ob er auf der Karte begann, entscheidet sich in
 ## _unhandled_input: dort kommt er nur an, wenn kein Menue/Panel ihn abfing.
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		handle_back()
+		return
 	Camera.track_touch(event)
 	if _press_phase(event) == 1:
 		_press_on_world = false
@@ -131,17 +221,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_HOME]:
 		focus_on_player()
 		return
-	# Am PC: Feld unter der Maus im Info-Fenster zeigen
-	if event is InputEventMouseMotion and not Hud.covers(event.position) \
-			and not tile_menu.covers(event.position):
-		tile_info.show_cell(_screen_to_cell(event.position))
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed \
+			and Session.state != null and _shortcut(event.keycode):
+		return
+	# Rechtsklick (PC): Feldinfo direkt am Feld
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed \
+			and not Hud.covers(event.position):
+		show_info_at(event.position)
+		return
+	if event is InputEventMouseMotion or event is InputEventScreenDrag:
+		_pointer = event.position
 	# Tippen/Klicken: genau ein Ereignis je Tipp auswerten. Am Handy kommen ein
 	# Touch- und ein nachgebildetes Maus-Ereignis im selben Frame; frueher wurde
 	# der Tipp darum doppelt gezaehlt und das Feldmenue gleich wieder geschlossen.
 	var tap := _tap_phase(event)
 	if tap == 1:
 		StartMousPos = event.position
+		_pointer = event.position
 		_tap_armed = true
+		_press_ms = Time.get_ticks_msec()
 	if tap == -1 and _tap_armed and _press_on_world and StartMousPos.distance_to(event.position) < _tap_slop():
 		_tap_armed = false
 		_on_tap(event.position)
@@ -193,7 +291,40 @@ func _screen_to_cell(screen_pos: Vector2) -> Vector2i:
 	return Session.terrain.local_to_map(Session.terrain.to_local(world_pos))
 
 
+## Langes Druecken (Handy, auch Maus): Feldinfo statt Feldmenue.
+func _process(_delta: float) -> void:
+	if not _tap_armed or not _press_on_world or _blocked():
+		return
+	if StartMousPos.distance_to(_pointer) >= _tap_slop():
+		return
+	if Time.get_ticks_msec() - _press_ms >= LONG_PRESS_MS:
+		_tap_armed = false  # das Loslassen oeffnet dann kein Menue mehr
+		show_info_at(StartMousPos)
+
+
+## Feldinfo zum Feld unter diesem Bildschirmpunkt zeigen.
+func show_info_at(screen_pos: Vector2) -> void:
+	tile_menu.close()
+	path_preview.clear()
+	tile_info.show_at(_screen_to_cell(screen_pos), screen_pos)
+
+
 func _on_tap(screen_pos: Vector2) -> void:
+	var cell := _screen_to_cell(screen_pos)
+	var now := Time.get_ticks_msec()
+	# Doppelklick/Doppeltipp aufs selbe Feld: direkt hinlaufen (bzw. Dorf besuchen).
+	if now - _last_tap_ms <= DOUBLE_TAP_MS and cell == _last_tap_cell \
+			and tile_menu.visible and tile_menu.cell == cell \
+			and screen_pos.distance_to(_last_tap_pos) < _tap_slop() * 3.0:
+		_last_tap_ms = 0
+		tile_menu.close()
+		path_preview.clear()
+		quick_go(cell)
+		return
+	_last_tap_ms = now
+	_last_tap_cell = cell
+	_last_tap_pos = screen_pos
+	tile_info.hide_info()
 	if tile_menu.covers(screen_pos):
 		return
 	if tile_menu.visible:
@@ -224,7 +355,7 @@ func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
 		return
 	if _at_own_camp(cell):
 		entries.push_front({"id": "store", "action": "store", "item": "", "target": "",
-			"text": "Lager öffnen", "enabled": true, "reason": ""})
+			"text": Hud.key_hint("Lager öffnen", "L"), "enabled": true, "reason": ""})
 	entries.append({"id": "info", "action": "info", "item": "", "target": "",
 		"text": "Info zum Feld", "enabled": true, "reason": ""})
 	var title: String = "Nebel" if fog.is_fogged(st, cell) else Terrain.NAMES.get(Session.map.kind_at(cell), "")
@@ -237,16 +368,13 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 	path_preview.clear()
 	match entry["action"]:
 		"village":
-			_village_dialog.open(entry["target"])
+			visit_village(entry["target"])
 		"info":
-			tile_info.show_cell(cell)
+			tile_info.show_at(cell, tile_menu.position)
 		"store":
 			_store_dialog.open()
 		ResourceConfig.ACT_WALK:
-			if not GameRules.make_move_to(Session.state, Session.map, cell).is_empty():
-				Session.request_move_to(cell)
-			else:
-				Session.request_route(cell)
+			walk_to(cell)
 		ResourceConfig.ACT_FELL:
 			var plan := GameRules.make_action_at(Session.state, Session.map, Session.objects, cell, ResourceConfig.ACT_FELL)
 			if plan.has("error"):
@@ -255,6 +383,93 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 				_ask_fell(cell, plan["moves"][-1])
 		_:
 			Session.request_action(cell, entry["action"], entry.get("item", ""))
+
+
+## Doppelklick: auf ein Dorf -> besuchen, sonst direkt hinlaufen (auch ueber
+## mehrere Runden als Route).
+func quick_go(cell: Vector2i) -> void:
+	var st := Session.state
+	if st == null or _any_unit_moving():
+		return
+	if not fog.is_fogged(st, cell):
+		for id in Session.objects.ids_at(cell):
+			if Villages.is_village(Session.objects.kind(id)):
+				visit_village(id)
+				return
+	if not Net.controls(st.current_player) or Net.viewer(st) != st.current_player:
+		_refuse("%s ist dran" % st.current()["name"])
+		return
+	if cell == st.current()["pos"] or not Session.map.is_walkable(cell):
+		_refuse("Dorthin kann man nicht laufen")
+		return
+	path_preview.show_route(cell)
+	walk_to(cell)
+	get_tree().create_timer(0.6).timeout.connect(path_preview.clear)
+
+
+func walk_to(cell: Vector2i) -> void:
+	if not GameRules.make_move_to(Session.state, Session.map, cell).is_empty():
+		Session.request_move_to(cell)
+	else:
+		Session.request_route(cell)
+
+
+## Dorf besuchen: steht man daneben, geht der Dialog auf. Sonst laeuft die
+## Figur zum naechsten Nachbarfeld und der Dialog oeffnet sich bei Ankunft;
+## ist das Dorf diese Runde nicht erreichbar, wird es als Ziel gemerkt.
+func visit_village(id: String) -> void:
+	var st := Session.state
+	var spots := GameRules.work_cells(st, Session.map, id)
+	var me := st.current()
+	var mine := Net.controls(st.current_player) and Net.viewer(st) == st.current_player
+	if not mine or spots.has(me["pos"]):
+		_open_village(id)
+		return
+	var best := {}
+	var best_cell := Vector2i.ZERO
+	for spot in spots:
+		var w := GameRules.make_move_to(st, Session.map, spot)
+		if not w.is_empty() and (best.is_empty() or w["cost"] < best["cost"]):
+			best = w
+			best_cell = spot
+	if not best.is_empty():
+		_pending_village = id
+		Session.request_move_to(best_cell)
+		return
+	var turns := 0
+	for spot in spots:
+		var plan := GameRules.plan_route(st, Session.map, st.current_player, spot)
+		if not plan.is_empty() and (turns == 0 or plan["turns"] < turns):
+			turns = plan["turns"]
+			best_cell = spot
+	if turns == 0:
+		_refuse("Das Dorf ist nicht erreichbar")
+	elif Session.request_route(best_cell):
+		Hud.show_hint("Das Dorf ist %d Runden entfernt – Weg gemerkt." % turns, 4.0)
+
+
+func _open_village(id: String) -> void:
+	_pending_village = ""
+	Sfx.play("village")
+	_village_dialog.open(id)
+
+
+## Nach dem Hinlaufen: angekommen neben dem gemerkten Dorf? Dann Dialog auf.
+func _check_pending_village(move: Dictionary, state: GameState) -> void:
+	if _pending_village == "" or int(move.get("player", -1)) != state.current_player:
+		return
+	var id := _pending_village
+	if not GameRules.work_cells(state, Session.map, id).has(state.current()["pos"]):
+		return
+	_pending_village = ""
+	while _any_unit_moving():
+		await get_tree().process_frame
+	if Session.state.current_player == state.current_player:
+		_open_village(id)
+
+
+func _refuse(reason: String) -> void:
+	Session.move_rejected.emit(reason)
 
 
 ## Steht der Spieler am Zug in seinem Lager und meint genau dieses Feld?

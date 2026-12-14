@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- erz (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M5 30 L8 16 L17 8 L29 10 L35 20 L33 31 L22 34 Z" fill="#8c8c8c"/>
+    <path d="M10 24 L16 18 L22 22 L28 14" fill="none" stroke="#e07a1f" stroke-width="3"/>
+    <path d="M18 31 L24 25 L31 27" fill="none" stroke="#e07a1f" stroke-width="3"/>
+    <path d="M14 13 L19 11" fill="none" stroke="#e07a1f" stroke-width="2.5"/>
+  </g>
+</svg>

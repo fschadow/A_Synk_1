@@ -172,13 +172,24 @@ func _ready() -> void:
 		check(not world.fog.is_fogged(s, vcell), "Aufgedecktes Dorf ist sichtbar")
 		var vscreen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(vcell))
 		world._on_tap(vscreen)
+		var menu_ids: Array = []
+		for b in world.tile_menu._box.get_children():
+			if b is Button:
+				menu_ids.append(b.get_meta("id", ""))
+		check(not menu_ids.has("walk"), "Aufs Dorf selbst kann man nicht laufen")
 		check(world.tile_menu.choose("village"), "Feldmenue am Dorf hat 'Dorf besuchen'")
 		var dlg = world.get_node("CanvasLayer/VillageDialog")
-		check(dlg.visible, "Tippen aufs Dorf oeffnet den Dialog")
-		# Figur neben das Dorf stellen und die Gegenstaende geben
+		check(not dlg.visible, "Fernes Dorf: Dialog erst bei Ankunft")
+		dlg.close()
+		world._pending_village = ""
+		# Figur neben das Dorf stellen: dann geht der Dialog sofort auf
 		var q := Villages.current_quest(s, session.objects.kind(vid), s.current_player)
-		var spot: Vector2i = session.map.neighbors(vcell)[0]
+		var spot: Vector2i = GameRules.work_cells(s, session.map, vid)[0]
+		check(spot != vcell, "Arbeitsfelder am Dorf sind Nachbarfelder")
 		s.players[s.current_player]["pos"] = spot
+		world._on_tap(vscreen)
+		check(world.tile_menu.choose("village"), "Neben dem Dorf: 'Dorf besuchen'")
+		check(dlg.visible, "Neben dem Dorf oeffnet sich der Dialog")
 		for item in q["want"]:
 			s.players[s.current_player]["inv"][item] = q["want"][item]
 		dlg._refresh()
@@ -217,6 +228,62 @@ func _ready() -> void:
 	var pos_menu: Vector2i = sel_me["pos"]
 	world._on_tap(Vector2(5, 300))
 	check(not world.tile_menu.visible and sel_me["pos"] == pos_menu, "Tipp daneben schliesst das Menue nur")
+
+	# --- Doppeltipp aufs selbe Feld: direkt hinlaufen ---
+	await settle(0.6)
+	var dbl_me := s.current()
+	dbl_me["steps_left"] = 4
+	var dbl_target: Vector2i = dbl_me["pos"]
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		var c: Vector2i = dbl_me["pos"] + o
+		if session.map.is_walkable(c) and not s.occupied_cells(s.current_player).has(c) \
+				and GameRules.step_cost(s, session.map, c) == 1 and not GameRules.is_village_cell(s, c):
+			dbl_target = c
+			break
+	var dbl_screen: Vector2 = world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(dbl_target))
+	world._last_tap_ms = 0
+	world._on_tap(dbl_screen)
+	check(world.tile_menu.visible and dbl_me["pos"] != dbl_target, "Doppeltipp: erster Tipp oeffnet nur das Menue")
+	world._on_tap(dbl_screen)
+	check(dbl_me["pos"] == dbl_target and not world.tile_menu.visible, "Doppeltipp: zweiter Tipp laeuft hin")
+	await settle(0.8)
+
+	# --- Feldinfo am Feld (Rechtsklick/langes Druecken) ---
+	world.show_info_at(dbl_screen)
+	check(world.tile_info.visible and world.tile_info.text() != "", "Feldinfo erscheint am Feld")
+	world.handle_back()
+	check(not world.tile_info.visible, "ESC schliesst die Feldinfo")
+
+	# --- Gesperrter Menueeintrag nennt den Grund ---
+	var other: Vector2i = dbl_target
+	dbl_me["steps_left"] = 0
+	for o in HexMap.NEIGHBOR_OFFSETS:
+		var c: Vector2i = dbl_me["pos"] + o
+		if session.map.is_walkable(c) and not s.occupied_cells(s.current_player).has(c) and not GameRules.is_village_cell(s, c):
+			other = c
+			break
+	world._last_tap_ms = 0
+	world._on_tap(world.get_canvas_transform() * terrain.to_global(terrain.map_to_local(other)))
+	check(not world.tile_menu.choose("walk"), "Ohne Schritte ist 'Hinlaufen' gesperrt")
+	for b in world.tile_menu._box.get_children():
+		if b is Button and b.get_meta("id", "") == "walk":
+			b.pressed.emit()
+	check(world.tile_menu.visible and world.tile_menu.refusal_text() != "", "Gesperrt antippen nennt den Grund: " + world.tile_menu.refusal_text())
+	dbl_me["steps_left"] = 4
+
+	# --- ESC: erst Menue zu, dann "Spiel verlassen?" ---
+	world.handle_back()
+	check(not world.tile_menu.visible, "ESC schliesst das Feldmenue")
+	world.handle_back()
+	check(world._quit_dialog.visible, "ESC ohne offenes Fenster fragt 'Spiel verlassen?'")
+	world.handle_back()
+	check(not world._quit_dialog.visible, "Nochmal ESC: weiterspielen")
+
+	# --- Ereigniszeile: sichtbarer Zug eines anderen ---
+	var other_p := (s.current_player + 1) % s.players.size()
+	var line := EventLog.describe({"type": GameRules.TYPE_HARVEST, "player": other_p, "action": ResourceConfig.ACT_FELL,
+		"got": {"holz": 2}}, s)
+	check(line.contains("Baum gefällt") and line.contains("2 Holz"), "Ereignistext: " + line)
 
 	# --- Wegvorschau: fernes Ziel antippen (Menue + Vorschau), "Hinlaufen" (losgehen + Ziel merken) ---
 	var me := s.current()

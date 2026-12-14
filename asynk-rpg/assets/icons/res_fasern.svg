@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- fasern (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="20" cy="20" r="14" fill="#e6d3a3"/>
+    <path d="M9 14 C18 20 28 18 33 12" fill="none" stroke-width="1.4"/>
+    <path d="M7 21 C16 28 28 26 34 19" fill="none" stroke-width="1.4"/>
+    <path d="M10 28 C16 22 26 24 30 31" fill="none" stroke-width="1.4"/>
+    <path d="M26 33 C32 36 36 38 38 36" fill="none" stroke="#c9ad6b" stroke-width="2.2"/>
+  </g>
+</svg>

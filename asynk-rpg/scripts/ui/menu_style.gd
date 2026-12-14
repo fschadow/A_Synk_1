@@ -115,6 +115,10 @@ const TOUCH_MIN := 48.0
 static func touch(b: Button) -> Button:
 	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, TOUCH_MIN)
 	b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, TOUCH_MIN)
+	# Kurzer Klick-Ton bei jedem Knopf (einmal je Knopf verbinden).
+	if not b.has_meta("click_sfx"):
+		b.set_meta("click_sfx", true)
+		b.pressed.connect(func(): Sfx.play("click"))
 	return b
 
 
@@ -128,6 +132,36 @@ const BROWN_HOVER := Color("7f5a3a")
 const BROWN_PRESSED := Color("4e3522")
 const BROWN_DISABLED := Color("a98f6d")
 const BROWN_TEXT := Color("f3e6c8")
+
+
+## Bild eines Rohstoffs (res://assets/icons/res_<item>.svg), null wenn keins da ist.
+static func item_texture(item: String) -> Texture2D:
+	var path := "res://assets/icons/res_%s.svg" % item
+	return load(path) if ResourceLoader.exists(path) else null
+
+
+## Rohstoff-Bild als festes Quadrat (Name als Tooltip).
+static func item_icon(item: String, px := 26) -> TextureRect:
+	var r := TextureRect.new()
+	r.texture = item_texture(item)
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.custom_minimum_size = Vector2(px, px)
+	r.tooltip_text = ResourceConfig.ITEM_NAMES.get(item, item)
+	return r
+
+
+## Rohstoff als Bild + Name nebeneinander.
+static func item_row(item: String, font_color: Color, font_size := 18, px := 26) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(item_icon(item, px))
+	var l := Label.new()
+	l.text = ResourceConfig.ITEM_NAMES.get(item, item)
+	l.add_theme_color_override("font_color", font_color)
+	l.add_theme_font_size_override("font_size", font_size)
+	row.add_child(l)
+	return row
 
 
 ## Pergament-Hintergrund aus dem UI-Spritesheet (mit Rand).

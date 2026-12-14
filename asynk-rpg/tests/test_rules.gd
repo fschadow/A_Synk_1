@@ -29,6 +29,7 @@ func _init() -> void:
 	test_weather()
 	test_player_trade()
 	test_tile_info()
+	test_village_blocked()
 	test_web_server()
 	test_ui_scale()
 	test_routes()
@@ -784,6 +785,23 @@ func test_tile_info() -> void:
 	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("1/3 · +1 in"), "Info: Nachwachsen")
 	s.resources["1,1,L"] = {"amount": 0, "since": 1, "gone": true, "regrow": true}
 	check(TileInfo.describe(s, m, o, Vector2i(1, 1), -1).contains("wächst in 8 Runden nach"), "Info: gefaellter Waldbaum")
+
+
+## Doerfer betritt man nicht; man besucht sie vom Nachbarfeld aus.
+func test_village_blocked() -> void:
+	var m := land_map()
+	var s := GameState.new_game(["A"], [Vector2i(0, 0)], 0, "t")
+	s.villages["2,0,V"] = "village_fuchs_1"
+	check(GameRules.is_village_cell(s, Vector2i(2, 0)), "Dorf-Feld erkannt")
+	check(GameRules.step_cost(s, m, Vector2i(2, 0)) == 0, "Dorf-Feld ist nicht begehbar")
+	check(GameRules.make_move_to(s, m, Vector2i(2, 0)).is_empty(), "Kein Zug aufs Dorf")
+	var ids: Array = []
+	for e in GameRules.actions_at(s, m, null, 0, Vector2i(2, 0)):
+		ids.append(e["id"])
+	check(not ids.has("walk"), "Kein 'Hinlaufen' aufs Dorf")
+	var o := WorldObjects.from_dict({"2,0,V": "village_fuchs_1"})
+	check(not GameRules.work_cells(s, m, "2,0,V").has(Vector2i(2, 0)), "Besuchen nur vom Nachbarfeld")
+	check(not GameRules.work_cells(s, m, "2,0,V").is_empty() and o.kind("2,0,V") != "", "Nachbarfelder vorhanden")
 ## Laedt eine Datei per HTTP(S) vom WebServer (blockierend). "" bei Fehler.
 func http_get(port: int, file: String, tls: TLSOptions = null) -> String:
 	var http := HTTPClient.new()

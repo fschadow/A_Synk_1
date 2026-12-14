@@ -92,7 +92,7 @@ static func describe(state: GameState, map: HexMap, objects: WorldObjects, cell:
 			continue
 		if Villages.is_village(k):
 			var a := Villages.animal(k)
-			var rel := Diplomacy.relation(state, state.current_player, id, k)
+			var rel := Diplomacy.relation(state, viewer if viewer >= 0 else state.current_player, id, k)
 			lines.append("%s (%s) · %s" % [a["tribe"], a["village"], Diplomacy.level_name(rel)])
 			continue
 		var line := "%s: %s" % [object_name(state, k), stock_text(state, id, k)]

@@ -99,7 +99,14 @@ func _walk(cells: Array) -> void:
 	var tween := create_tween()
 	for cell in cells:
 		tween.tween_property(get_parent(), "global_position", cell_to_position(cell), step_time)
+		tween.tween_callback(_step_sound)
 	await tween.finished
+
+
+## Schritt-Ton nur fuer sichtbare Figuren (nicht im Nebel/ausgeblendet).
+func _step_sound() -> void:
+	if get_parent().visible and get_parent().is_visible_in_tree():
+		Sfx.play("step", 0.12)
 
 
 func _sprite() -> Sprite2D:
@@ -117,6 +124,9 @@ func _play_action(item: Dictionary) -> void:
 		return
 	var base_pos := sprite.position
 	var base_scale := sprite.scale
+	var sound := Sfx.for_move(move)
+	if sound != "":
+		Sfx.play(sound)
 	var t := create_tween()
 	match move["type"]:
 		GameRules.TYPE_HARVEST:

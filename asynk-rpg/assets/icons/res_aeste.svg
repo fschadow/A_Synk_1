@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- aeste (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M5 33 L33 7" fill="none" stroke-width="4" stroke="#8a5a2e"/>
+    <path d="M5 33 L33 7" fill="none" stroke-width="1.8" stroke="#b98448"/>
+    <path d="M4 26 L35 21" fill="none" stroke-width="4" stroke="#8a5a2e"/>
+    <path d="M4 26 L35 21" fill="none" stroke-width="1.8" stroke="#a9763f"/>
+    <path d="M7 36 L36 32" fill="none" stroke-width="4" stroke="#8a5a2e"/>
+    <path d="M7 36 L36 32" fill="none" stroke-width="1.8" stroke="#b98448"/>
+    <path d="M20 20 L24 10" fill="none"/>
+    <path d="M14 29 L11 20" fill="none"/>
+  </g>
+</svg>

@@ -37,7 +37,15 @@ func _ready() -> void:
 	_value_label = MenuStyle.label(row, "", 24)
 	_value_label.custom_minimum_size.x = 80
 	_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	MenuStyle.label(self, "Ton, Sprache und mehr folgen später.", 18, true)
+	var sfx := CheckButton.new()
+	sfx.text = "Soundeffekte"
+	sfx.button_pressed = Sfx.enabled()
+	sfx.add_theme_font_size_override("font_size", 22)
+	sfx.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sfx.toggled.connect(func(on):
+		Sfx.set_enabled(on)
+		Sfx.play("click"))
+	add_child(MenuStyle.touch(sfx))
 	MenuStyle.button(self, "Zurück", func(): closed.emit())
 	refresh()
 

@@ -91,6 +91,14 @@ static func make_move_to(state: GameState, map: HexMap, target: Vector2i) -> Dic
 
 ## Schritte, um ein Feld zu betreten (0 = geht nicht), je nach Gelaende,
 ## Jahreszeit und Winterhaerte.
+## Steht auf dem Feld ein Tier-Dorf? (Dorf-IDs: "x,y,V")
+static func is_village_cell(state: GameState, cell: Vector2i) -> bool:
+	for id in state.villages:
+		if WorldObjects.id_cell(id) == cell:
+			return true
+	return false
+
+
 static func step_cost(state: GameState, map: HexMap, cell: Vector2i) -> int:
 	return cost_func(state, map).call(cell)
 
@@ -101,8 +109,12 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var river := int(Specs.ability(state.current())["river_cost"])
 	var wander := Specs.level(state, state.current_player, Specs.WANDERER)
 	var weather := state.weather() if wander < 3 else Weather.SUN
+	# Doerfer betritt man nicht: man besucht sie vom Nachbarfeld aus.
+	var villages := {}
+	for id in state.villages:
+		villages[WorldObjects.id_cell(id)] = true
 	return func(cell: Vector2i) -> int:
-		if not map.is_walkable(cell):
+		if not map.is_walkable(cell) or villages.has(cell):
 			return 0
 		var kind := map.kind_at(cell)
 		var cost := Terrain.move_cost(kind, season, winter)
@@ -1197,8 +1209,8 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 	var my_turn := player == state.current_player
 	var not_turn := "%s ist dran" % state.current()["name"]
 	var me := state.players[player]
-	# Hinlaufen
-	if map.is_walkable(cell) and cell != me["pos"]:
+	# Hinlaufen (nicht auf ein Dorf: das besucht man vom Nachbarfeld aus)
+	if map.is_walkable(cell) and cell != me["pos"] and not is_village_cell(state, cell):
 		var e := {"id": "walk", "action": ResourceConfig.ACT_WALK, "item": "", "target": "",
 			"text": "Hinlaufen", "enabled": false, "reason": ""}
 		var plan := plan_route(state, map, player, cell)

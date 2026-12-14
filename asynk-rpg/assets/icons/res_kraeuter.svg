@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- kraeuter (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 37 L20 6" fill="none" stroke="#3f7a2a" stroke-width="2.5"/>
+    <path d="M20 30 C12 30 8 25 8 20 C14 20 19 24 20 30 Z" fill="#6fb34a"/>
+    <path d="M20 22 C28 22 32 17 32 12 C26 12 21 16 20 22 Z" fill="#6fb34a"/>
+    <path d="M20 16 C13 16 10 11 10 7 C15 7 19 10 20 16 Z" fill="#82c45a"/>
+    <path d="M20 12 C22 7 24 5 26 4 C27 8 24 11 20 12 Z" fill="#82c45a"/>
+  </g>
+</svg>

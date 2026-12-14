@@ -6,6 +6,10 @@ extends Control
 var _session: GameSession
 var _title: Label
 var _values := {}
+var _icons := {}
+## Zuletzt gezeigter Stand (Spieler + Mengen), um Zuwachs aufblinken zu lassen.
+var _last := {}
+var _last_player := -1
 
 
 func _ready() -> void:
@@ -44,12 +48,14 @@ func _build() -> void:
 	for item in ResourceConfig.ITEMS:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
-		var name_label := Label.new()
-		name_label.text = ResourceConfig.ITEM_NAMES[item]
-		name_label.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT_DIM)
-		name_label.add_theme_font_size_override("font_size", 18)
-		row.add_child(name_label)
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.tooltip_text = ResourceConfig.ITEM_NAMES[item]
+		var icon := MenuStyle.item_icon(item, 28)
+		icon.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(icon)
+		_icons[item] = icon
 		var value := Label.new()
+		value.custom_minimum_size.x = 30
 		value.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT)
 		value.add_theme_font_size_override("font_size", 18)
 		row.add_child(value)
@@ -58,12 +64,31 @@ func _build() -> void:
 
 
 func _refresh(state: GameState) -> void:
-	var me := state.players[_shown_player(state)]
+	var shown := _shown_player(state)
+	var me := state.players[shown]
+	if shown == _last_player:
+		for item in _values:
+			if int(me["inv"][item]) > int(_last.get(item, 0)):
+				_flash(item)
+	_last_player = shown
+	_last = me["inv"].duplicate()
 	_title.text = "Rohstoffe · %s" % me["name"]
 	for item in _values:
 		var n: int = me["inv"][item]
 		var label: Label = _values[item]
 		label.text = "%d" % n if n < state.carry_limit(_shown_player(state)) else "%d (voll)" % n
+
+
+## Rohstoff kurz hervorheben (hat gerade zugenommen).
+func _flash(item: String) -> void:
+	var icon: Control = _icons[item]
+	var label: Label = _values[item]
+	icon.pivot_offset = icon.size / 2.0
+	var t := create_tween().set_parallel()
+	icon.scale = Vector2(1.5, 1.5)
+	t.tween_property(icon, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	label.modulate = Color(0.4, 1.0, 0.4)
+	t.tween_property(label, "modulate", Color.WHITE, 0.8)
 
 
 func _shown_player(state: GameState) -> int:

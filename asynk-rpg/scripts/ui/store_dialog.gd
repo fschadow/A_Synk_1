@@ -90,7 +90,7 @@ func _refresh() -> void:
 	for h in ["Rohstoff", "dabei", "im Lager", "", ""]:
 		_label(h, Color("7a5a44"))
 	for item in ResourceConfig.ITEMS:
-		_label(ResourceConfig.ITEM_NAMES[item])
+		_rows.add_child(MenuStyle.item_row(item, Color("2d1d14"), 16, 22))
 		_label(str(me["inv"][item]))
 		_label(str(me["store"][item]))
 		var it: String = item

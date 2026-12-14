@@ -17,6 +17,8 @@ signal trade_requested
 signal team_requested
 ## Schalter "Erkundungsweite" (Ring um die Figur) umgelegt.
 signal ring_toggled(on: bool)
+## "Hauptmenü" gedrueckt: die Welt fragt erst nach ("Spiel verlassen?").
+signal menu_requested
 ## Zug automatisch beenden, wenn alle Schritte verbraucht sind (an/aus).
 var auto_end := false
 
@@ -124,6 +126,16 @@ func is_panel_hidden() -> bool:
 	return not _panel.visible
 
 
+## Am PC das Tastenkuerzel hinter den Knopftext setzen ("Zug beenden  [E]"),
+## am Handy nur den Text.
+static func key_hint(text: String, key: String) -> String:
+	return "%s  [%s]" % [text, key] if has_keyboard() else text
+
+
+static func has_keyboard() -> bool:
+	return OS.has_feature("pc") and not OS.has_feature("mobile")
+
+
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -166,7 +178,7 @@ func _build() -> void:
 	_clock_label.visible = false
 	box.add_child(_clock_label)
 	_end_button = Button.new()
-	_end_button.text = "Zug beenden"
+	_end_button.text = key_hint("Zug beenden", "E")
 	_end_button.pressed.connect(func(): _session.request_end_turn())
 	box.add_child(MenuStyle.touch(_end_button))
 	# Gemerktes Ziel (ueber mehrere Runden): weiterlaufen oder loeschen
@@ -183,7 +195,7 @@ func _build() -> void:
 	goal_clear.pressed.connect(func(): _session.request_clear_goal())
 	_goal_box.add_child(MenuStyle.touch(goal_clear))
 	var focus := Button.new()
-	focus.text = "Zur Figur"
+	focus.text = key_hint("Zur Figur", "Leertaste")
 	focus.pressed.connect(func(): focus_requested.emit())
 	focus.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(focus))
@@ -198,7 +210,7 @@ func _build() -> void:
 	_team_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(_team_button))
 	var sheet := Button.new()
-	sheet.text = "Charakter"
+	sheet.text = key_hint("Charakter", "I")
 	sheet.pressed.connect(func(): sheet_requested.emit())
 	sheet.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(sheet))
@@ -258,9 +270,9 @@ func _build() -> void:
 	opts.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(opts))
 	var menu := Button.new()
-	menu.text = "Hauptmenü"
+	menu.text = key_hint("Hauptmenü", "Esc")
 	MenuStyle.parchment_flat(menu)
-	menu.pressed.connect(func(): Glob.go_to_menu())
+	menu.pressed.connect(func(): menu_requested.emit())
 	menu.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(menu))
 	_hint = Label.new()
@@ -654,6 +666,10 @@ func _on_find(move: Dictionary, state: GameState) -> void:
 		return
 	var f := Sites.find(state, move["target"], move["kind"])
 	_show_hint("%s: %s\nGefunden: %s" % [Sites.site_name(move["kind"]), f["text"], Sites.find_summary(f)], 6.0)
+
+
+func show_hint(text: String, seconds := 2.5) -> void:
+	_show_hint(text, seconds)
 
 
 func _show_hint(reason: String, seconds := 2.5) -> void:
