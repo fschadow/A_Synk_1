@@ -154,4 +154,21 @@ func _run() -> void:
 		get_tree().current_scene.queue_free()
 		await get_tree().process_frame
 	print("UI-Groessen-Test: ", "OK" if _failures == 0 else "%d Fehler" % _failures)
+	await _release_sounds()
 	get_tree().quit(0 if _failures == 0 else 1)
+
+
+## Alle Abspieler stoppen und Klang-Cache leeren, sonst meldet Godot beim Beenden
+## "resources still in use" (laufende AudioStreamPlayback halten die WAVs fest).
+## Der Audio-Thread braucht einen Moment, bis er das Stoppen verarbeitet hat.
+func _release_sounds() -> void:
+	var players := get_tree().root.find_children("*", "AudioStreamPlayer", true, false)
+	for p in players:
+		p.stop()
+		p.stream = null
+	await get_tree().create_timer(0.3).timeout
+	for p in Sfx._players:
+		if is_instance_valid(p):
+			p.free()
+	Sfx._players.clear()
+	Sfx._streams.clear()

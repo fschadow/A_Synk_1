@@ -1,3 +1,4 @@
+class_name TurnHud
 extends Control
 ## Zeigt an, wer am Zug ist, wie viele Schritte noch uebrig sind, und hat den
 ## "Zug beenden"-Knopf. Beim Spielerwechsel auf demselben Geraet (Hotseat)
@@ -48,6 +49,8 @@ var _goal_box: HBoxContainer
 var _goal_go: Button
 var _end_overlay: ColorRect
 var _end_label: Label
+var _end_rank_scroll: ScrollContainer
+var _end_rank: Label
 var _mode_label: Label
 ## Seitenmenue ausblenden/einblenden (Knopf oben links am Menue / oben rechts in der Ecke).
 var _hide_button: Button
@@ -401,6 +404,17 @@ func _build() -> void:
 	_end_label.add_theme_font_size_override("font_size", 32)
 	_end_label.add_theme_color_override("font_color", MenuStyle.ACCENT)
 	ebox.add_child(_end_label)
+	_end_rank_scroll = ScrollContainer.new()
+	_end_rank_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_end_rank_scroll.visible = false
+	ebox.add_child(_end_rank_scroll)
+	_end_rank = Label.new()
+	_end_rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_rank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_end_rank.custom_minimum_size.x = 320
+	_end_rank.add_theme_font_size_override("font_size", 22)
+	_end_rank.add_theme_color_override("font_color", Color("f3e6c8"))
+	_end_rank_scroll.add_child(_end_rank)
 	var look := Button.new()
 	look.text = "Karte ansehen"
 	look.pressed.connect(func(): _end_overlay.visible = false)
@@ -499,8 +513,44 @@ func _on_game_over(result: Dictionary) -> void:
 		title = "%s gewinnt!" % GameRules.winner_label(_session.state, result["winner"])
 	_end_label.text = "%s
 %s" % [title, result["reason"]]
+	var rank := end_ranking(_session.state, result)
+	_end_rank.text = rank
+	_end_rank_scroll.visible = rank != ""
+	_end_rank_scroll.custom_minimum_size.y = minf(150.0, 30.0 * rank.count("\n") + 30.0) if rank != "" else 0.0
 	_overlay.visible = false
 	_end_overlay.visible = true
+
+
+## Rangliste fuers Spielende, eine Zeile je Spieler ("1. Name – 3 Siege"), nach
+## Platz sortiert, gleicher Wert = gleiche Platznummer. Abenteuer: result["platz"]
+## (Siege); Ruf-Ziel: Ruf; sonst Punkte. Ohne Rangliste (Koop, Gleichstand ohne
+## Wertung) "".
+static func end_ranking(state: GameState, result: Dictionary) -> String:
+	if state == null or state.players.is_empty():
+		return ""
+	var platz: Dictionary
+	var unit: Callable
+	if result.has("platz"):
+		platz = result["platz"]
+		unit = func(p: Dictionary) -> String:
+			var n := GameModes.siege(p)
+			return "%d %s" % [n, "Sieg" if n == 1 else "Siege"]
+	else:
+		var type := str(state.settings.get("win", {}).get("type", "none"))
+		if type == "coop" or result.get("team", false) or result.get("lost", false):
+			return ""
+		if type == "ruf":
+			platz = GameRules.placement(state, func(p): return GameModes.ruf(p))
+			unit = func(p: Dictionary) -> String: return "%d Ruf" % GameModes.ruf(p)
+		else:
+			platz = GameRules.placement(state, func(p): return GameModes.points(p))
+			unit = func(p: Dictionary) -> String: return "%d Punkte" % GameModes.points(p)
+	var order := range(state.players.size())
+	order.sort_custom(func(a, b): return int(platz[a]) < int(platz[b]) or (int(platz[a]) == int(platz[b]) and a < b))
+	var lines := []
+	for i in order:
+		lines.append("%d. %s – %s" % [int(platz[i]), state.players[i]["name"], unit.call(state.players[i])])
+	return "\n".join(lines)
 
 
 func _refresh_goal(state: GameState) -> void:

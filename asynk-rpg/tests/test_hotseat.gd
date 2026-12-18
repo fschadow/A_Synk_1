@@ -496,4 +496,21 @@ func _ready() -> void:
 	check(not session.request_end_turn(), "Nach Spielende keine Zuege")
 
 	print("Hotseat-Test: %s" % ("OK" if _failures == 0 else "%d Fehler" % _failures))
+	await _release_sounds()
 	get_tree().quit(1 if _failures > 0 else 0)
+
+
+## Alle Abspieler stoppen und Klang-Cache leeren, sonst meldet Godot beim Beenden
+## "resources still in use" (laufende AudioStreamPlayback halten die WAVs fest).
+## Der Audio-Thread braucht einen Moment, bis er das Stoppen verarbeitet hat.
+func _release_sounds() -> void:
+	var players := get_tree().root.find_children("*", "AudioStreamPlayer", true, false)
+	for p in players:
+		p.stop()
+		p.stream = null
+	await get_tree().create_timer(0.3).timeout
+	for p in Sfx._players:
+		if is_instance_valid(p):
+			p.free()
+	Sfx._players.clear()
+	Sfx._streams.clear()

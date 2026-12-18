@@ -63,3 +63,34 @@ func _update() -> void:
 		return
 	var viewer := _fog.viewer(_session.state) if _fog else -1
 	_label.text = TileInfo.describe(_session.state, _session.map, _session.objects, cell, viewer)
+	var note := bridge_note(cell, viewer)
+	if note != "":
+		_label.text += "\n" + note
+
+
+## Bruecken-Zeile fuer ein erkundetes Feld ("" = keine): auf dem Dorf mit Bruecke
+## und auf Flussfeldern in deren Naehe (Wegkosten siehe GameRules.near_bridge).
+func bridge_note(c: Vector2i, viewer: int) -> String:
+	var s := _session.state
+	if s == null or _session.map == null or (viewer >= 0 and not s.is_explored(viewer, c)):
+		return ""
+	if s.bruecken.has(c):
+		return "Brücke steht hier (Fluss in der Nähe: nur 1 Schritt)"
+	if _session.map.kind_at(c) != Terrain.RIVER or not GameRules.near_bridge(s.bruecken, c):
+		return ""
+	var best := Vector2i.ZERO
+	var best_d := 1 << 30
+	for b in s.bruecken:
+		var d := HexCoord.distance(b, c)
+		if d < best_d:
+			best_d = d
+			best = b
+	return "Fluss: nur 1 Schritt dank Brücke bei %s" % _village_name(best)
+
+
+func _village_name(c: Vector2i) -> String:
+	for id in _session.objects.ids_at(c):
+		var k := _session.objects.kind(id)
+		if Villages.is_village(k):
+			return str(Villages.animal(k).get("village", "Dorf"))
+	return "Dorf"

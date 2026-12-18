@@ -31,8 +31,11 @@ var toast: Toast
 var hover_tip: HoverTip
 var enemy_view: EnemyView
 var reach_view: ReachView
+var bridge_view: BridgeView
 var _tap_armed := false
 var _press_ms := 0
+## Begann der laufende Druck mit dem Finger (nicht mit der Maus)?
+var _touch_press := false
 var _pointer := Vector2.ZERO
 var _last_tap_ms := 0
 var _last_tap_cell := Vector2i(2147483647, 0)
@@ -122,6 +125,9 @@ func _ready() -> void:
 	enemy_view = EnemyView.new()
 	enemy_view.name = "EnemyView"
 	add_child(enemy_view)
+	bridge_view = BridgeView.new()
+	bridge_view.name = "BridgeView"
+	add_child(bridge_view)
 	resource_pips = ResourcePips.new()
 	resource_pips.name = "ResourcePips"
 	add_child(resource_pips)
@@ -222,6 +228,11 @@ func _input(event: InputEvent) -> void:
 		handle_back()
 		return
 	Camera.track_touch(event)
+	if event is InputEventScreenTouch and event.index == 0 and event.pressed:
+		_touch_press = true
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		# Nachgebildete Maus-Ereignisse (Finger) tragen die Emulations-Geraete-ID.
+		_touch_press = event.device == InputEvent.DEVICE_ID_EMULATION
 	if _press_phase(event) == 1:
 		_press_on_world = false
 
@@ -249,7 +260,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion or event is InputEventScreenDrag:
 		_pointer = event.position
-	if event is InputEventMouseMotion:
+	if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
 		_update_hover(event.position)
 	# Tippen/Klicken: genau ein Ereignis je Tipp auswerten. Am Handy kommen ein
 	# Touch- und ein nachgebildetes Maus-Ereignis im selben Frame; frueher wurde
@@ -260,6 +271,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pointer = event.position
 		_tap_armed = true
 		_press_ms = Time.get_ticks_msec()
+		hover_tip.hide_tip()
 	if tap == -1 and _tap_armed and _press_on_world and StartMousPos.distance_to(event.position) < _tap_slop():
 		_tap_armed = false
 		_on_tap(event.position)
@@ -279,18 +291,26 @@ func _update_hover(screen_pos: Vector2) -> void:
 	if cell == hover_tip._cell and hover_tip.visible:
 		hover_tip.show_for(cell, hover_tip.text, screen_pos)
 		return
-	var who := ResourcePips.viewer(st)
+	hover_tip.show_for(cell, tip_text(cell), screen_pos)
+
+
+## Text des Schwebetexts fuer ein Feld ("" = keiner; im Nebel nie).
+func tip_text(cell: Vector2i) -> String:
+	var st := Session.state
+	if st == null or Session.map == null:
+		return ""
 	var text := ""
 	if Session.map.is_walkable(cell) and not fog.is_fogged(st, cell):
 		var enemy := Combat.enemy_at(st, cell)
 		if enemy != "":
 			text = Combat.info(str(st.gegner[enemy]["kind"])).get("name", "Gegner")
 		else:
+			var who := ResourcePips.viewer(st)
 			for e in GameRules.actions_at(st, Session.map, Session.objects, who, cell):
 				if e["action"] != ResourceConfig.ACT_WALK and e["action"] != "info":
 					text = Terrain.NAMES.get(Session.map.kind_at(cell), "")
 					break
-	hover_tip.show_for(cell, text, screen_pos)
+	return text
 
 
 ## Erfolgs-Kurzmeldungen fuer Zuege der Spieler an diesem Geraet.
@@ -364,6 +384,11 @@ func _process(_delta: float) -> void:
 	if Time.get_ticks_msec() - _press_ms >= LONG_PRESS_MS:
 		_tap_armed = false  # das Loslassen oeffnet dann kein Menue mehr
 		show_info_at(StartMousPos)
+		if _touch_press:
+			# Am Handy gibt es kein Mausover: das Tipp-Feld kommt per langem Druck,
+			# unter den Finger versetzt (die Feldinfo steht darueber).
+			var cell := _screen_to_cell(StartMousPos)
+			hover_tip.show_for(cell, tip_text(cell), StartMousPos + Vector2(0, 40))
 
 
 ## Feldinfo zum Feld unter diesem Bildschirmpunkt zeigen.

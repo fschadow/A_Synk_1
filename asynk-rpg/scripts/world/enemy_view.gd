@@ -30,17 +30,27 @@ func _cell_pos(cell: Vector2i) -> Vector2:
 	return to_local(t.to_global(t.map_to_local(cell)))
 
 
+## Ids der Gegner, die gezeichnet werden: nur auf erkundeten Feldern.
+func shown_ids() -> Array:
+	var out := []
+	if _session == null or _session.state == null:
+		return out
+	var s := _session.state
+	var who := Net.viewer(s)
+	for id in s.gegner:
+		if who < 0 or s.is_explored(who, s.gegner[id]["cell"]):
+			out.append(id)
+	return out
+
+
 func _draw() -> void:
 	if _session == null or _session.state == null:
 		return
 	var s := _session.state
-	var who := Net.viewer(s)
 	var font := ThemeDB.fallback_font
-	for id in s.gegner:
+	for id in shown_ids():
 		var g: Dictionary = s.gegner[id]
 		var cell: Vector2i = g["cell"]
-		if who >= 0 and not s.is_explored(who, cell):
-			continue
 		var kind := str(g["kind"])
 		var col: Color = COLORS.get(kind, Color(0.8, 0.2, 0.2))
 		var at := _cell_pos(cell) + OFFSET
