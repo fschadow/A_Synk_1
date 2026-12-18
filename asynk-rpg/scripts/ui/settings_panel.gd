@@ -14,13 +14,13 @@ var _dragging := false
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 16)
-	MenuStyle.title(self, "Einstellungen")
-	MenuStyle.label(self, "Größe der Oberfläche", 22, true)
+	DriveMenu.title_row(self, "ui_einstellungen", "Einstellungen")
+	DriveMenu.hint(self, "ui_karte", "Größe der Oberfläche", 22, false)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	add_child(row)
-	MenuStyle.button(row, "−", func(): _step(-1), 56, 22).tooltip_text = "Kleiner"
+	DriveMenu.ibtn(MenuStyle.button(row, "−", func(): _step(-1), 56, 22), "ui_minus", "−")
 	slider = HSlider.new()
 	slider.min_value = UiScale.MIN_USER * 100.0
 	slider.max_value = UiScale.MAX_USER * 100.0
@@ -33,13 +33,13 @@ func _ready() -> void:
 		_apply())
 	slider.value_changed.connect(_on_value)
 	row.add_child(slider)
-	MenuStyle.button(row, "+", func(): _step(1), 56, 22).tooltip_text = "Größer"
+	DriveMenu.ibtn(MenuStyle.button(row, "+", func(): _step(1), 56, 22), "ui_plus", "+")
 	_value_label = MenuStyle.label(row, "", 24)
 	_value_label.custom_minimum_size.x = 80
 	_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_build_anzeige()
 	var sfx := CheckButton.new()
-	sfx.text = "Soundeffekte"
+	DriveMenu.ibtn(sfx, "ui_sound", "Soundeffekte")
 	sfx.button_pressed = Sfx.enabled()
 	sfx.add_theme_font_size_override("font_size", 22)
 	sfx.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -47,7 +47,7 @@ func _ready() -> void:
 		Sfx.set_enabled(on)
 		Sfx.play("click"))
 	add_child(MenuStyle.touch(sfx))
-	MenuStyle.button(self, "Zurück", func(): closed.emit())
+	DriveMenu.ibtn(MenuStyle.button(self, "Zurück", func(): closed.emit()), "ui_zurueck", "Zurück")
 	refresh()
 
 

@@ -23,6 +23,7 @@ func _ready() -> void:
 		_session.game_started.connect(func(_s): queue_redraw())
 		_session.move_applied.connect(func(_m, _s): queue_redraw())
 		_session.turn_started.connect(func(_p, _s): queue_redraw())
+	Anzeige.changed.connect(queue_redraw)
 
 
 func _cell_pos(cell: Vector2i) -> Vector2:
@@ -57,9 +58,14 @@ func _draw() -> void:
 		draw_circle(at, R + 3, Color(0, 0, 0, 0.65))
 		draw_circle(at, R, col)
 		draw_arc(at, R, 0, TAU, 24, Color(1, 0.9, 0.85, 0.9), 2.0)
-		var letter: String = LETTERS.get(kind, "?")
-		var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		draw_string(font, at + Vector2(-w / 2.0, 8), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+		var tex := Icons.tex(Icons.enemy(kind)) if Anzeige.shows_icon() else null
+		if tex != null:
+			var r := R + 3.0
+			draw_texture_rect(tex, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false)
+		else:
+			var letter: String = LETTERS.get(kind, "?")
+			var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+			draw_string(font, at + Vector2(-w / 2.0, 8), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 		var ratio := clampf(float(g["hp"]) / maxf(1.0, float(g["max_hp"])), 0.0, 1.0)
 		var bar := Rect2(at + Vector2(-R, R + 5), Vector2(R * 2.0, 5))
 		draw_rect(bar, Color(0, 0, 0, 0.7))

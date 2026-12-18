@@ -28,6 +28,11 @@ const ICONS := {
 	"herbs": [Color(0.55, 0.85, 0.45), "K"],  # Kraeuter
 	"reeds": [Color(0.8, 0.75, 0.45), "Fa"],  # Fasern (Schilf)
 }
+## Bildnamen (Icons) je Symbol; im Textmodus bleiben die Buchstaben.
+const ICON_NAMES := {
+	"wood": "res_holz", "stone": "res_stein", "fish": "res_fisch", "ore": "res_erz",
+	"crystal": "res_selten", "herbs": "res_kraeuter", "reeds": "res_fasern",
+}
 const RING_COLOR := Color(1, 1, 1, 0.35)
 
 var _session: GameSession
@@ -42,6 +47,7 @@ func _ready() -> void:
 		_session.game_started.connect(func(_s): queue_redraw())
 		_session.move_applied.connect(func(_m, _s): queue_redraw())
 		_session.turn_started.connect(func(_p, _s): queue_redraw())
+	Anzeige.changed.connect(queue_redraw)
 
 
 func _process(_delta: float) -> void:
@@ -96,11 +102,19 @@ func _draw_pips(at: Vector2, info: Dictionary, font: Font) -> void:
 	var style: Array = ICONS[info["icon"]]
 	var col: Color = style[0] if info["known"] else style[0].lerp(Color(0.5, 0.5, 0.5), 0.6)
 	draw_rect(Rect2(x - 4, at.y - ICON_R - 3, width + 8, ICON_R * 2 + 6), Color(0, 0, 0, 0.45))
-	draw_circle(Vector2(x + ICON_R, at.y), ICON_R, col)
-	var letter: String = style[1]
-	var lw := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if letter.length() > 1 else 15).x
-	draw_string(font, Vector2(x + ICON_R - lw / 2.0, at.y + 5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		13 if letter.length() > 1 else 15, Color.BLACK)
+	var tex := Icons.tex(ICON_NAMES.get(info["icon"], "")) if Anzeige.shows_icon() else null
+	if tex != null:
+		# Echtes Bild statt Buchstabe: helle Scheibe als Untergrund, Bild darauf.
+		draw_circle(Vector2(x + ICON_R, at.y), ICON_R + 1, Color(0.96, 0.92, 0.8, 0.9) if info["known"] else Color(0.6, 0.6, 0.6, 0.8))
+		var r := ICON_R + 2.0
+		draw_texture_rect(tex, Rect2(Vector2(x + ICON_R - r, at.y - r), Vector2(r, r) * 2.0), false,
+			Color.WHITE if info["known"] else Color(1, 1, 1, 0.6))
+	else:
+		draw_circle(Vector2(x + ICON_R, at.y), ICON_R, col)
+		var letter: String = style[1]
+		var lw := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13 if letter.length() > 1 else 15).x
+		draw_string(font, Vector2(x + ICON_R - lw / 2.0, at.y + 5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			13 if letter.length() > 1 else 15, Color.BLACK)
 	for k in n:
 		var p := Vector2(x + ICON_R * 2 + 4 + PIP_GAP * k + PIP_R, at.y)
 		if k < int(info["filled"]):

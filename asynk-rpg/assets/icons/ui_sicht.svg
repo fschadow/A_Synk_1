@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_sicht (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 20 C9 9 31 9 37 20 C31 31 9 31 3 20 Z" fill="#fdfbf2"/>
+    <circle cx="20" cy="20" r="7.5" fill="#3d8fd9"/><circle cx="20" cy="20" r="3.4" fill="#2d1d14" stroke="none"/><circle cx="22" cy="18" r="1.3" fill="#fff" stroke="none"/>
+  </g>
+</svg>

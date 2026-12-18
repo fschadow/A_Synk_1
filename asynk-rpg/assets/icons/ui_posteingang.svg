@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_posteingang: Brief mit Pfeil hinein (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="4" y="17" width="32" height="20" rx="3" fill="#f6e7c0"/>
+    <path d="M4.5 18.5 L20 29 L35.5 18.5" fill="none"/>
+    <path d="M15 2 H25 V8 H30 L20 17 L10 8 H15 Z" fill="#5fa03a"/>
+  </g>
+</svg>

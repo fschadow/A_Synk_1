@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- akt_untersuchen (eigene Zeichnung): Lupe -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M25 25 L35 35" fill="none" stroke-width="5.5"/>
+    <path d="M25 25 L35 35" fill="none" stroke="#a8743c" stroke-width="2.6"/>
+    <circle cx="16" cy="16" r="11" fill="#bfe6f5"/>
+    <circle cx="16" cy="16" r="11" fill="none" stroke="#e8a63a" stroke-width="3"/>
+    <path d="M10 14 C11 10 14 8 18 8" fill="none" stroke="#ffffff" stroke-width="2"/>
+  </g>
+</svg>

@@ -18,6 +18,7 @@ func _ready() -> void:
 		_session.game_started.connect(func(_s): queue_redraw())
 		_session.move_applied.connect(func(_m, _s): queue_redraw())
 		_session.turn_started.connect(func(_p, _s): queue_redraw())
+	Anzeige.changed.connect(queue_redraw)
 
 
 func _cell_pos(cell: Vector2i) -> Vector2:
@@ -42,10 +43,16 @@ func _draw() -> void:
 		draw_circle(at, R + 3, Color(0, 0, 0, 0.6))
 		draw_circle(at, R, col)
 		draw_arc(at, R, 0, TAU, 24, Color(1, 0.95, 0.7, 0.9) if not done else Color(0.6, 0.6, 0.6), 2.5)
-		var letter: String = icon[0]
-		var size := 22
-		var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		draw_string(font, at + Vector2(-w / 2.0, 8), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.BLACK)
+		var tex := Icons.tex(Icons.place(kind)) if Anzeige.shows_icon() else null
+		if tex != null:
+			var r := R - 2.0
+			draw_texture_rect(tex, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false,
+				Color.WHITE if not done else Color(1, 1, 1, 0.55))
+		else:
+			var letter: String = icon[0]
+			var size := 22
+			var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+			draw_string(font, at + Vector2(-w / 2.0, 8), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.BLACK)
 		if done:
 			draw_polyline(PackedVector2Array([at + Vector2(8, 10), at + Vector2(14, 17), at + Vector2(26, 2)]),
 				Color(0.3, 0.9, 0.4), 4.0)

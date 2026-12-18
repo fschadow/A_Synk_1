@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- st_pokal (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M10 6 L30 6 C30 18 26 24 20 24 C14 24 10 18 10 6 Z" fill="#f4c542"/>
+    <path d="M10 9 C3 9 3 18 11 19" fill="none"/><path d="M30 9 C37 9 37 18 29 19" fill="none"/>
+    <path d="M20 24 L20 31" fill="none" stroke-width="3"/>
+    <path d="M12 37 L12 33 C12 31.5 14 31 20 31 C26 31 28 31.5 28 33 L28 37 Z" fill="#a8742f"/>
+    <path d="M14 9 C14 14 16 18 18 20" fill="none" stroke="#fbe6a0" stroke-width="2"/>
+  </g>
+</svg>

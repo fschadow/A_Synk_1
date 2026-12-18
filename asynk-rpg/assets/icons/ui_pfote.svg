@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_pfote (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 19 C26 19 31 25 31 30 C31 35 26 34 20 34 C14 34 9 35 9 30 C9 25 14 19 20 19 Z" fill="#d9762a"/><ellipse cx="9" cy="17" rx="3.6" ry="4.6" fill="#d9762a" transform="rotate(-20 9 17)"/><ellipse cx="16" cy="9.5" rx="3.6" ry="4.8" fill="#d9762a" transform="rotate(-6 16 9.5)"/><ellipse cx="24.5" cy="9.5" rx="3.6" ry="4.8" fill="#d9762a" transform="rotate(6 24.5 9.5)"/><ellipse cx="31.5" cy="17" rx="3.6" ry="4.6" fill="#d9762a" transform="rotate(20 31.5 17)"/>
+  </g>
+</svg>

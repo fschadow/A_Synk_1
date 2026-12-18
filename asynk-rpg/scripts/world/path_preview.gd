@@ -26,6 +26,7 @@ func _ready() -> void:
 		_session.move_applied.connect(func(_m, _s): _on_state_changed())
 		_session.turn_started.connect(func(_p, _s): clear())
 		_session.game_started.connect(func(_s): clear())
+	Anzeige.changed.connect(queue_redraw)
 
 
 ## Vorschau fuer den aktuellen Spieler zu diesem Feld zeigen. Liefert den Plan.
@@ -86,8 +87,31 @@ func _draw() -> void:
 	var end := _cell_pos(target)
 	_draw_hex(end, COLOR_NOW if plan["turns"] == 1 else COLOR_LATER)
 	var turns: int = plan["turns"]
-	var text := "diesen Zug" if turns == 1 else "%d Runden" % turns
-	draw_string(font, end + Vector2(-34, -26), text, HORIZONTAL_ALIGNMENT_CENTER, 68, 16, Color.WHITE)
+	if Anzeige.shows_icon():
+		_draw_turns_icon(end, turns, font)
+	if Anzeige.shows_text():
+		var text := "diesen Zug" if turns == 1 else "%d Runden" % turns
+		var dy := -26.0 if not Anzeige.shows_icon() else -52.0
+		draw_string(font, end + Vector2(-34, dy), text, HORIZONTAL_ALIGNMENT_CENTER, 68, 16, Color.WHITE)
+
+
+## Dauer als Bild: diesen Zug = Blitz-Punkt, sonst Zahl + Mond (Runden).
+func _draw_turns_icon(end: Vector2, turns: int, font: Font) -> void:
+	var tex := Icons.tex("st_aktionspunkt" if turns == 1 else "st_mond")
+	if tex == null:
+		return
+	var px := 26.0
+	var num := "" if turns == 1 else str(turns)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x if num != "" else 0.0
+	var w := px + (nw + 4.0 if num != "" else 0.0) + 12.0
+	var left := end.x - w / 2.0
+	var top := end.y - 52.0
+	draw_rect(Rect2(left, top, w, px + 8.0), Color(0.1, 0.1, 0.1, 0.8))
+	var x := left + 6.0
+	if num != "":
+		draw_string(font, Vector2(x, top + px - 2.0), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+		x += nw + 4.0
+	draw_texture_rect(tex, Rect2(x, top + 4.0, px, px), false)
 
 
 func _draw_goals() -> void:

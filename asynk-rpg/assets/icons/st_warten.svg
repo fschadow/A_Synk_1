@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- st_warten: Sanduhr (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M11 7 V11 C11 17 18 18 20 20 C18 22 11 23 11 29 V33 H29 V29 C29 23 22 22 20 20 C22 18 29 17 29 11 V7 Z" fill="#d6eef7"/>
+    <path d="M14 10 H26 C25 14 22 16 20 18 C18 16 15 14 14 10 Z" fill="#f2c230" stroke="none"/>
+    <path d="M15 32 H25 C24 28 22 26 20 25 C18 26 16 28 15 32 Z" fill="#f2c230" stroke="none"/>
+    <rect x="7" y="3" width="26" height="4.5" rx="1.8" fill="#a9763f"/>
+    <rect x="7" y="32.5" width="26" height="4.5" rx="1.8" fill="#a9763f"/>
+  </g>
+</svg>

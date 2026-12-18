@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_loeschen (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M9 12 H31 L29 36 H11 Z" fill="#bfc7cc"/><rect x="6" y="7" width="28" height="5" rx="2" fill="#8d979d"/><rect x="16" y="3" width="8" height="4" rx="1.5" fill="#8d979d"/><path d="M15 17 V31 M20 17 V31 M25 17 V31" fill="none" stroke-width="1.6"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_aktualisieren (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M32 20 C32 12 26 7 19 7 C13 7 8 11 7 17" fill="none" stroke="#3d8fd9" stroke-width="5"/><path d="M8 20 C8 28 14 33 21 33 C27 33 32 29 33 23" fill="none" stroke="#5fa03a" stroke-width="5"/><path d="M26 15 L38 17 L32 27 Z" fill="#3d8fd9"/><path d="M14 25 L2 23 L8 13 Z" fill="#5fa03a"/>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- st_mond (eigene Zeichnung): eine Runde / ein Tag-Nacht-Wechsel -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M26 5 C14 5 6 13 6 22 C6 31 13 36 21 36 C27 36 32 33 34 29 C24 30 17 24 17 16 C17 11 20 7 26 5 Z" fill="#f2d87a"/>
+    <path d="M30 9 L31.5 12.5 L35 14 L31.5 15.5 L30 19 L28.5 15.5 L25 14 L28.5 12.5 Z" fill="#fff3b8" stroke-width="1.3"/>
+  </g>
+</svg>

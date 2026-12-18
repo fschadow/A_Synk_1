@@ -4,9 +4,16 @@ extends Control
 ## annehmen/ablehnen, das eigene Team verlassen. Teams ziehen gemeinsam, teilen
 ## die Sicht, duerfen aufs selbe Feld und gewinnen zusammen.
 
+const Kit := preload("res://scripts/ui/dialog_bild.gd")
+const INFO_TEXT := "Ein Team zieht gleichzeitig, teilt die Sicht, darf aufs selbe Feld und gewinnt gemeinsam."
+
 var _session: GameSession
 var _rows: VBoxContainer
 var _status: Label
+var _status_row: HBoxContainer
+var _info: Label
+var _title_row: HBoxContainer
+var _close_button: Button
 
 
 func _ready() -> void:
@@ -39,27 +46,31 @@ func _ready() -> void:
 	col.custom_minimum_size.x = 520
 	# Passt der Inhalt nicht auf den Bildschirm, wird er scrollbar.
 	MenuStyle.scroll(panel, col, Vector2(60, 60), Vector2(0, 520))
-	var title := _text(col, "Teams", Color("5a3b2a"))
-	title.add_theme_font_size_override("font_size", 24)
-	_text(col, "Ein Team zieht gleichzeitig, teilt die Sicht, darf aufs selbe Feld und gewinnt gemeinsam.",
-		Color("7a5a44"), true)
+	_title_row = Anzeige.label("ui_team", "Teams", 40, 24, Color("5a3b2a"))
+	_title_row.tooltip_text = "Teams: " + INFO_TEXT
+	col.add_child(_title_row)
+	_info = _text(col, INFO_TEXT, Color("7a5a44"), true)
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", 6)
 	col.add_child(_rows)
-	_status = _text(col, "", Color("a0402a"), true)
-	var close := Button.new()
-	close.text = "Schließen"
-	close.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	close.pressed.connect(func(): visible = false)
-	col.add_child(MenuStyle.touch(close))
+	_status_row = Kit.status_row(Color("a0402a"), 16)
+	_status = Kit.status_label(_status_row)
+	col.add_child(_status_row)
+	_close_button = Button.new()
+	_close_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_close_button.pressed.connect(func(): visible = false)
+	Anzeige.apply(_close_button, "ui_zurueck", "Schließen", 36)
+	col.add_child(MenuStyle.touch(_close_button))
+	_on_mode()
+	Anzeige.changed.connect(_on_mode)
 	_session = get_tree().get_first_node_in_group(GameSession.GROUP) as GameSession
 	if _session:
 		_session.move_applied.connect(func(_m, _s): if visible: _refresh())
-		_session.move_rejected.connect(func(r): if visible: _status.text = r)
+		_session.move_rejected.connect(func(r): if visible: Kit.say(_status_row, r))
 
 
 func open() -> void:
-	_status.text = ""
+	Kit.say(_status_row, "")
 	visible = true
 	_refresh()
 
@@ -69,22 +80,46 @@ static func invites_for(state: GameState, me: int) -> Array:
 	return state.team_invites.filter(func(inv): return int(inv[1]) == me)
 
 
+## Anzeige-Modus gewechselt: Erklaerung/Meldung anpassen, offenen Dialog neu aufbauen.
+func _on_mode() -> void:
+	_info.visible = Anzeige.shows_text()
+	Anzeige.retext(_close_button, "Schließen")
+	Kit.sync(_status_row)
+	if visible and _session:
+		_refresh()
+
+
 func _refresh() -> void:
-	for c in _rows.get_children():
-		c.queue_free()
+	Kit.clear(_rows)
 	var state := _session.state
 	var me := Net.viewer(state)
 	var can := Net.controls(me) and state.is_active(me)
-	_text(_rows, "Du: %s – %s" % [state.players[me]["name"],
-		"Team %s" % state.team_of(me) if state.team_of(me) != "" else "kein Team"])
+	var icons := Anzeige.shows_icon()
+	var texts := Anzeige.shows_text()
+	var my_team := state.team_of(me)
+	var me_line := "Du: %s – %s" % [state.players[me]["name"], "Team %s" % my_team if my_team != "" else "kein Team"]
+	if not icons:
+		_text(_rows, me_line)
+	else:
+		var row := _icon_row(state.players[me], my_team)
+		_rows.add_child(row)
+		if texts:
+			_text(row, me_line)
 	for inv in invites_for(state, me):
 		var from := int(inv[0])
 		var row := HBoxContainer.new()
 		_rows.add_child(row)
-		var l := _text(row, "%s lädt dich ins Team ein" % state.players[from]["name"])
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_button(row, "Annehmen", can, func(): _session.request_team_answer(from, true))
-		_button(row, "Ablehnen", can, func(): _session.request_team_answer(from, false))
+		var invite_text := "%s lädt dich ins Team ein" % state.players[from]["name"]
+		if icons:
+			row.add_child(Kit.face_rect(state.players[from], 40))
+			row.add_child(Kit.rect("ui_team", 32, invite_text))
+		if texts:
+			var l := _text(row, invite_text)
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			row.add_child(_spacer())
+		_button(row, "Annehmen", can, func(): _session.request_team_answer(from, true), "st_ok")
+		_button(row, "Ablehnen", can, func(): _session.request_team_answer(from, false), "st_nein")
 	_rows.add_child(HSeparator.new())
 	for i in state.players.size():
 		if i == me:
@@ -92,26 +127,72 @@ func _refresh() -> void:
 		var row := HBoxContainer.new()
 		_rows.add_child(row)
 		var team := state.team_of(i)
-		var l := _text(row, "%s%s" % [state.players[i]["name"], "  (Team %s)" % team if team != "" else ""])
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var other_text := "%s%s" % [state.players[i]["name"], "  (Team %s)" % team if team != "" else ""]
+		if icons:
+			row.add_child(_icon_row(state.players[i], team))
+		if texts:
+			var l := _text(row, other_text)
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			row.add_child(_spacer())
 		var idx := i
 		if state.same_team(me, i):
-			_text(row, "in deinem Team", Color("4a7a3a"))
+			_note(row, "in deinem Team", Color("4a7a3a"), "st_ok")
 		elif state.team_invites.has([me, i]):
-			_text(row, "eingeladen", Color("7a5a44"))
+			_note(row, "eingeladen", Color("7a5a44"), "st_warten")
 		else:
-			_button(row, "Einladen", can, func(): _session.request_team_invite(idx))
-	if state.team_of(me) != "":
-		_button(_rows, "Team verlassen (beendet deinen Zug)", can, func(): _session.request_team_leave())
+			_button(row, "Einladen", can, func(): _session.request_team_invite(idx), "ui_team")
+	if my_team != "":
+		_button(_rows, "Team verlassen (beendet deinen Zug)", can, func(): _session.request_team_leave(), "ui_beenden")
 	if not can:
-		_text(_rows, "Einladen und Annehmen geht nur, wenn du dran bist.", Color("7a5a44"), true)
+		var why := "Einladen und Annehmen geht nur, wenn du dran bist."
+		if icons:
+			_rows.add_child(Kit.rect("st_schloss", 36, why))
+		if texts:
+			_text(_rows, why, Color("7a5a44"), true)
 
 
-func _button(parent: Container, text: String, enabled: bool, action: Callable) -> Button:
+## Gesicht und Team-Zeichen (Team-Symbol + Buchstabe, oder durchgestrichen) eines Spielers.
+func _icon_row(p: Dictionary, team: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(Kit.face_rect(p, 40))
+	if team != "":
+		row.add_child(Kit.rect("ui_team", 32, "Team %s" % team))
+		var l := Label.new()
+		l.text = team
+		l.add_theme_font_size_override("font_size", 22)
+		l.add_theme_color_override("font_color", Color("2d1d14"))
+		row.add_child(l)
+	else:
+		var none := Kit.rect("ui_team", 32, "kein Team")
+		none.modulate = Kit.DIM
+		row.add_child(none)
+		row.add_child(Kit.rect("st_nein", 24, "kein Team"))
+	return row
+
+
+func _spacer() -> Control:
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return sp
+
+
+## Zustand neben einem Spieler: Symbol (Bild/Beides) und/oder Text.
+func _note(row: HBoxContainer, text: String, color: Color, icon: String) -> void:
+	if Anzeige.shows_icon():
+		row.add_child(Kit.rect(icon, 36, text))
+	if Anzeige.shows_text():
+		_text(row, text, color)
+
+
+func _button(parent: Container, text: String, enabled: bool, action: Callable, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.disabled = not enabled
 	b.pressed.connect(action)
+	if icon != "":
+		Anzeige.apply(b, icon, text, 36)
 	parent.add_child(MenuStyle.touch(b))
 	return b
 

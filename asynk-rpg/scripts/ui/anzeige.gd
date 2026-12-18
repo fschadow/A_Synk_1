@@ -64,7 +64,7 @@ func apply(b: Button, icon: String, text: String, px := 32) -> Button:
 	_refresh_button(b)
 	if not b.has_meta("an_hooked"):
 		b.set_meta("an_hooked", true)
-		var cb := _refresh_button.bind(b)
+		var cb := func(): _refresh_button(b)  # Lambda je Knopf (bind() wuerde als gleich gelten)
 		changed.connect(cb)
 		b.tree_exiting.connect(func():
 			if changed.is_connected(cb):

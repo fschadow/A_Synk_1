@@ -66,6 +66,7 @@ func _ready() -> void:
 	_fell_dialog.cancel_button_text = "Abbrechen"
 	_fell_dialog.confirmed.connect(func(): Session.request_action(_pending_fell, ResourceConfig.ACT_FELL))
 	$CanvasLayer.add_child(_fell_dialog)
+	_dialog_buttons(_fell_dialog, "Fällen", "Abbrechen")
 	_quit_dialog = ConfirmationDialog.new()
 	_quit_dialog.title = "Spiel verlassen?"
 	_quit_dialog.dialog_text = "Zurück ins Hauptmenü?\nDer Spielstand wird gespeichert."
@@ -73,6 +74,7 @@ func _ready() -> void:
 	_quit_dialog.cancel_button_text = "Weiterspielen"
 	_quit_dialog.confirmed.connect(_quit_now)
 	$CanvasLayer.add_child(_quit_dialog)
+	_dialog_buttons(_quit_dialog, "Verlassen", "Weiterspielen")
 	Hud.menu_requested.connect(ask_quit)
 	weather_view = WeatherView.new()
 	weather_view.name = "WeatherView"
@@ -187,7 +189,51 @@ func handle_back() -> void:
 ## "Spiel verlassen?" – bei Ja wird gespeichert und ins Hauptmenue gewechselt.
 func ask_quit() -> void:
 	Sfx.play("menu_open")
+	_style_dialog(_quit_dialog, "Spiel verlassen?", "Zurück ins Hauptmenü?\nDer Spielstand wird gespeichert.",
+		["ui_beenden", "ui_menue"])
 	_quit_dialog.popup_centered()
+
+
+## Ja/Nein-Knoepfe eines Dialogs: im Bild-Modus Haken und Kreuz (Text als Tooltip).
+func _dialog_buttons(dlg: ConfirmationDialog, ok_text: String, cancel_text: String) -> void:
+	Anzeige.apply(dlg.get_ok_button(), "st_ok", ok_text, 40)
+	Anzeige.apply(dlg.get_cancel_button(), "st_nein", cancel_text, 40)
+	var apply_size := func():
+		# Knoepfe ausdruecklich nachziehen (verlaesst sich nicht auf den Selbst-Hook von apply).
+		Anzeige.retext(dlg.get_ok_button(), ok_text)
+		Anzeige.retext(dlg.get_cancel_button(), cancel_text)
+		var big := Vector2(110, 60) if Anzeige.shows_icon() else Vector2.ZERO
+		dlg.get_ok_button().custom_minimum_size = big
+		dlg.get_cancel_button().custom_minimum_size = big
+	apply_size.call()
+	Anzeige.changed.connect(apply_size)
+	dlg.tree_exiting.connect(func():
+		if Anzeige.changed.is_connected(apply_size):
+			Anzeige.changed.disconnect(apply_size))
+
+
+## Dialoginhalt nach Anzeige-Modus: Text (wie bisher), Bildreihe oder beides.
+func _style_dialog(dlg: ConfirmationDialog, title: String, text: String, icons: Array) -> void:
+	dlg.title = title if Anzeige.shows_text() else ""
+	dlg.dialog_text = text if Anzeige.shows_text() else ""
+	var pics: HBoxContainer = dlg.get_meta("pics") if dlg.has_meta("pics") else null
+	if pics == null:
+		pics = HBoxContainer.new()
+		pics.alignment = BoxContainer.ALIGNMENT_CENTER
+		pics.add_theme_constant_override("separation", 10)
+		dlg.set_meta("pics", pics)
+		dlg.add_child(pics)
+	for c in pics.get_children():
+		pics.remove_child(c)
+		c.queue_free()
+	pics.visible = Anzeige.shows_icon()
+	if Anzeige.shows_icon():
+		pics.tooltip_text = text
+		for e in icons:
+			if e is Array:
+				pics.add_child(Anzeige.count(str(e[0]), int(e[1]), str(e[0]), 44, 28))
+			elif Icons.has(str(e)):
+				pics.add_child(Toast.icon_rect(str(e), 56))
 
 
 func _quit_now() -> void:
@@ -319,22 +365,43 @@ func _toast_move(move: Dictionary, state: GameState) -> void:
 	if p < 0 or p >= state.players.size() or not Net.controls(p):
 		return
 	var who: String = state.players[p]["name"]
+	# Zweites Argument: Symbolkette fuer den Bild-Modus (Text-Modus zeigt den Satz).
 	match str(move.get("type", "")):
 		GameRules.TYPE_BUILD:
-			toast.push("Gebaut: %s" % Buildings.info(str(move.get("building", ""))).get("name", ""))
+			var b := str(move.get("building", ""))
+			toast.push("Gebaut: %s" % Buildings.info(b).get("name", ""), ["st_ok", "tool_hammer", Icons.building(b)])
 		GameRules.TYPE_CRAFT:
 			if move.has("vehicle"):
-				toast.push("Gebaut: %s" % Vehicles.info(str(move["vehicle"])).get("name", ""))
+				var v := str(move["vehicle"])
+				toast.push("Gebaut: %s" % Vehicles.info(v).get("name", ""), ["st_ok", "tool_hammer", Icons.vehicle(v)])
 			elif move.has("gear"):
-				toast.push("Hergestellt: %s" % Equipment.info(str(move["gear"])).get("name", ""))
+				var g := str(move["gear"])
+				toast.push("Hergestellt: %s" % Equipment.info(g).get("name", ""), ["st_ok", "akt_herstellen", Icons.craft(g)])
 			else:
-				toast.push("Hergestellt: %s" % Crafting.info(str(move.get("tool", ""))).get("name", ""))
+				var t := str(move.get("tool", ""))
+				toast.push("Hergestellt: %s" % Crafting.info(t).get("name", ""), ["st_ok", "akt_herstellen", Icons.craft(t)])
 		GameRules.TYPE_VORRAT:
-			toast.push("Eingelagert: %s" % Villages.items_text({str(move.get("item", "")): int(move.get("amount", 0))}))
+			var item := str(move.get("item", ""))
+			var amount := int(move.get("amount", 0))
+			toast.push("Eingelagert: %s" % Villages.items_text({item: amount}),
+				["st_ok", "akt_einlagern", [Icons.item(item), amount]])
 		Combat.TYPE_ATTACK:
 			var t := Combat.result_text(move)
 			if t != "":
-				toast.push("%s %s" % [who, t])
+				toast.push("%s %s" % [who, t], _attack_icons(move.get("kampf", {})))
+
+
+## Symbolkette zu einem Kampfergebnis: Angriff, Gegner, Treffer/Fehlschlag, Folgen.
+func _attack_icons(r: Dictionary) -> Array:
+	var out: Array = ["akt_angreifen", Icons.enemy(str(r.get("kind", "")))]
+	out.append("st_ok" if r.get("treffer", false) else "st_nein")
+	if r.get("gegen_treffer", false):
+		out.append("st_herz_leer")
+	if r.get("gegner_besiegt", false):
+		out.append("st_stern")
+	if r.get("spieler_besiegt", false):
+		out.append("st_warnung")
+	return out
 
 
 ## Liegt die Maus gerade ueber einem Menue/Panel (das Mausereignisse annimmt)?
@@ -451,8 +518,10 @@ func open_tile_menu(cell: Vector2i, screen_pos: Vector2) -> void:
 			"text": Hud.key_hint("Lager öffnen", "L"), "enabled": true, "reason": ""})
 	entries.append({"id": "info", "action": "info", "item": "", "target": "",
 		"text": "Info zum Feld", "enabled": true, "reason": ""})
-	var title: String = "Nebel" if fog.is_fogged(st, cell) else Terrain.NAMES.get(Session.map.kind_at(cell), "")
-	tile_menu.open(entries, cell, screen_pos, title)
+	var foggy := fog.is_fogged(st, cell)
+	var title: String = "Nebel" if foggy else Terrain.NAMES.get(Session.map.kind_at(cell), "")
+	var title_icon := "wetter_fog" if foggy else Icons.terrain(Session.map.kind_at(cell))
+	tile_menu.open(entries, cell, screen_pos, title, title_icon)
 	if who == st.current_player and Session.map.is_walkable(cell) and cell != st.current()["pos"]:
 		path_preview.show_route(cell)
 
@@ -589,8 +658,26 @@ func _at_own_camp(cell: Vector2i) -> bool:
 
 func _ask_fell(cell: Vector2i, harvest: Dictionary) -> void:
 	_pending_fell = cell
-	_fell_dialog.dialog_text = _fell_warning(cell, harvest)
+	_style_dialog(_fell_dialog, "Baum fällen", _fell_warning(cell, harvest), _fell_icons(cell, harvest))
 	_fell_dialog.popup_centered()
+
+
+## Bilder zur Faell-Warnung: Axt, Baum, dann "fuer immer weg" (Kreuz), "waechst nach"
+## (Mond je Runde) oder "letzter Baum" (Warnzeichen + Kreuz).
+func _fell_icons(cell: Vector2i, harvest: Dictionary) -> Array:
+	var tree := "ort_tree_apple"
+	for id in Session.objects.ids_at(cell):
+		if ResourceConfig.is_tree(Session.objects.kind(id)):
+			tree = Icons.place(Session.objects.kind(id))
+			break
+	var out: Array = ["akt_faellen", tree]
+	if not Terrain.FOREST_KINDS.has(Session.map.kind_at(cell)):
+		out.append("st_nein")
+	elif harvest.get("regrow", false):
+		out.append(["st_mond", ResourceConfig.FOREST_REGROW_ROUNDS])
+	else:
+		out.append_array(["st_warnung", "st_nein"])
+	return out
 
 
 ## Warnung vor dem Faellen: Einzelbaum, Waldbaum (waechst nach) oder letzter Baum des Waldes.
