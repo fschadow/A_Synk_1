@@ -9,7 +9,8 @@ extends RefCounted
 
 const LAGERHAUS := "lagerhaus"
 const SAMMELSTATION := "sammelstation"
-const ORDER := [LAGERHAUS, SAMMELSTATION]
+const WERKSTATT := "werkstatt"
+const ORDER := [LAGERHAUS, SAMMELSTATION, WERKSTATT]
 
 ## carry: zusaetzliche Tragegrenze je Rohstoff. produces: Ertrag je Runde.
 const DATA := {
@@ -17,6 +18,8 @@ const DATA := {
 		"cost": {"holz": 4, "stein": 2}, "carry": 4, "produces": {}},
 	SAMMELSTATION: {"name": "Sammelstation", "beschreibung": "Jede Runde 1 Kräuter und 1 Obst ins Inventar.",
 		"cost": {"holz": 3, "aeste": 2}, "carry": 0, "produces": {"kraeuter": 1, "obst": 1}},
+	WERKSTATT: {"name": "Werkstatt", "beschreibung": "Hier stellst du Werkzeuge her.",
+		"cost": {"holz": 5, "stein": 2}, "carry": 0, "produces": {}},
 }
 
 

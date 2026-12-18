@@ -60,6 +60,7 @@ const TYPE_INVESTIGATE := "investigate"
 const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
 const TYPE_BUILD := "build"  # Gebaeude im eigenen Lager (Feature "building")
+const TYPE_CRAFT := "craft"  # Werkzeug in der Werkstatt herstellen (Feature "building")
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
 ## Teams: einladen, annehmen/ablehnen, verlassen.
@@ -454,6 +455,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 		return "%s ist in diesem Spielmodus aus" % FEATURE_NAMES.get(feature, feature)
 	if move.get("type") == TYPE_BUILD and not has_feature(state, "building"):
 		return "Bauen ist in diesem Spielmodus aus"
+	if move.get("type") == TYPE_CRAFT and not has_feature(state, "building"):
+		return "Werkzeuge herstellen ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
@@ -507,6 +510,8 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 			return _validate_train(state, move)
 		TYPE_BUILD:
 			return Buildings.validate(state, move, player)
+		TYPE_CRAFT:
+			return Crafting.validate(state, move, player)
 		TYPE_CHOOSE_PATH:
 			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
 		TYPE_QUEST:
@@ -782,6 +787,8 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 			_apply_investigate(state, m)
 		TYPE_BUILD:
 			Buildings.apply_build(state, m)
+		TYPE_CRAFT:
+			Crafting.apply_craft(state, m)
 		TYPE_TRAIN:
 			var me := state.players[m["player"]]
 			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
@@ -870,6 +877,10 @@ static func _apply_harvest(state: GameState, m: Dictionary) -> void:
 		got[item] = int(y[item])
 		if me["inv"][item] - before_n < got[item]:
 			got[item] = me["inv"][item] - before_n
+	# Werkzeug (Werkstatt): +1 des ergiebigsten Rohstoffs, ohne Zufall.
+	var bonus := Crafting.use_tool(state, int(m["player"]), str(m["action"]), y)
+	if bonus != "":
+		got[bonus] = int(got.get(bonus, 0)) + 1
 	# Fuer die Anzeige (Schrift ueber dem Kopf): was wirklich dazukam.
 	m["got"] = got
 	if m["action"] == ResourceConfig.ACT_FELL:
@@ -1381,7 +1392,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

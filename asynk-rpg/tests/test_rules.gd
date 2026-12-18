@@ -44,6 +44,7 @@ func _init() -> void:
 	test_modes()
 	test_merge_migration()
 	test_buildings()
+	test_werkstatt()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1495,6 +1496,84 @@ func test_buildings() -> void:
 		if e["action"] == "build" and e["target"] == Buildings.SAMMELSTATION:
 			found = true
 	check(found, "Lager-Menue: Bauen-Eintrag")
+
+
+## Werkstatt und Werkzeuge: Kosten, Werkstatt-/Lagerpflicht, Haltbarkeit, Bonus, JSON.
+func test_werkstatt() -> void:
+	var m := small_map()
+	var b := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	var me: Dictionary = b.players[0]
+	me["actions_left"] = 5
+	var ws := {"type": GameRules.TYPE_BUILD, "player": 0, "round": b.round_number, "building": Buildings.WERKSTATT}
+	me["inv"]["holz"] = 4
+	me["inv"]["stein"] = 2
+	check(GameRules.validate(b, m, ws) != "", "Werkstatt: 4 Holz reichen nicht")
+	var craft := Crafting.make_craft(b, Crafting.AXT)
+	me["inv"]["holz"] = 8
+	me["inv"]["stein"] = 3
+	check(GameRules.validate(b, m, craft) == "Dafür brauchst du eine Werkstatt", "Ohne Werkstatt kein Werkzeug")
+	check(GameRules.validate(b, m, ws) == "", "Werkstatt mit 5 Holz, 2 Stein erlaubt")
+	GameRules.apply(b, ws)
+	check(me["inv"]["holz"] == 3 and me["inv"]["stein"] == 1 and me["actions_left"] == 4, "Werkstatt kostet 5 Holz, 2 Stein, 1 Aktion")
+	check(Buildings.owned(me).has(Buildings.WERKSTATT), "Werkstatt steht")
+	me["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(b, m, craft) != "", "Werkzeug nur im eigenen Lager")
+	me["pos"] = me["camp"]
+	check(GameRules.validate(b, m, Crafting.make_craft(b, Crafting.SPITZHACKE)).begins_with("Dir fehlt"), "Spitzhacke: zu wenig Stein")
+	check(GameRules.validate(b, m, Crafting.make_craft(b, "hammer")) != "", "Unbekanntes Werkzeug abgelehnt")
+	check(GameRules.validate(b, m, craft) == "", "Axt herstellbar")
+	GameRules.apply(b, JSON.parse_string(JSON.stringify(craft)))  # Zug wie aus dem Netz
+	check(me["inv"]["holz"] == 0 and me["inv"]["stein"] == 0 and me["actions_left"] == 3, "Axt kostet 3 Holz, 1 Stein, 1 Aktion")
+	check(me["werkzeug"] == {"axt": Crafting.USES}, "Axt mit 10 Nutzungen im Spielstand")
+	me["inv"]["holz"] = 9
+	me["inv"]["stein"] = 9
+	check(GameRules.validate(b, m, craft) != "", "Axt nur einmal")
+	me["actions_left"] = 0
+	check(GameRules.validate(b, m, Crafting.make_craft(b, Crafting.SICHEL)) == GameRules.NO_ACTIONS, "Herstellen braucht eine Aktion")
+	# JSON-Roundtrip und alter Stand ohne Werkzeuge
+	var b2 := GameState.from_json(b.to_json())
+	check(b2.players[0]["werkzeug"] == {"axt": Crafting.USES}, "Werkzeuge ueberleben JSON")
+	var old := GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]})
+	check(old.players[0]["werkzeug"] == {}, "Alter Stand: keine Werkzeuge")
+	# Modus ohne Bauen
+	var frei := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.FREI))
+	frei.players[0]["bau"] = [Buildings.WERKSTATT]
+	frei.players[0]["inv"]["holz"] = 9
+	frei.players[0]["inv"]["stein"] = 9
+	check(GameRules.validate(frei, m, Crafting.make_craft(frei, Crafting.AXT)) != "", "Im Modus Frei kein Herstellen")
+	# Wirkung: Sammeln mit Sichel = gleicher Wurf wie ohne, +1 auf dieselbe Sorte
+	var o := small_objects()
+	var plain := new_state()
+	var tool := new_state()
+	tool.players[0]["werkzeug"] = {Crafting.SICHEL: Crafting.USES}
+	check(run_action(plain, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) == "", "Sammeln ohne Sichel")
+	check(run_action(tool, m, o, Vector2i(1, 0), ResourceConfig.ACT_COLLECT) == "", "Sammeln mit Sichel")
+	var same := true
+	var diff := 0
+	for item in plain.players[0]["inv"]:
+		var d: int = int(tool.players[0]["inv"][item]) - int(plain.players[0]["inv"][item])
+		diff += d
+		if d != 0 and int(plain.players[0]["inv"][item]) == 0:
+			same = false
+	check(diff == 1 and same, "Sichel: +1 auf die gewuerfelte Sorte, Zufall unveraendert")
+	check(tool.players[0]["werkzeug"][Crafting.SICHEL] == Crafting.USES - 1, "Sichel verliert 1 Nutzung")
+	check(tool.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE) == plain.resource_amount("1,0,L", ResourceConfig.KIND_TREE_APPLE),
+		"Vorrat sinkt nicht extra")
+	# Spitzhacke: +1 Stein; letzte Nutzung entfernt das Werkzeug; andere Werkzeuge bleiben
+	var s := new_state()
+	s.players[0]["pos"] = Vector2i(1, 0)
+	s.players[0]["werkzeug"] = {Crafting.SPITZHACKE: 1, Crafting.AXT: 4}
+	check(run_action(s, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Abbauen mit Spitzhacke")
+	check(s.players[0]["inv"][ResourceConfig.STEIN] == 2, "Spitzhacke: 2 Stein statt 1")
+	check(s.players[0]["werkzeug"] == {Crafting.AXT: 4}, "Kaputte Spitzhacke weg, Axt unberuehrt")
+	# Traglimit: kein Bonus ueber die Grenze, Nutzung trotzdem verbraucht
+	var u := new_state()
+	u.players[0]["pos"] = Vector2i(1, 0)
+	u.players[0]["werkzeug"] = {Crafting.SPITZHACKE: 5}
+	u.players[0]["inv"][ResourceConfig.STEIN] = u.carry_limit(0) - 1
+	check(run_action(u, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Abbauen kurz vor der Grenze")
+	check(u.players[0]["inv"][ResourceConfig.STEIN] == u.carry_limit(0), "Bonus nur mit Platz im Traglimit")
+	check(u.players[0]["werkzeug"][Crafting.SPITZHACKE] == 4, "Nutzung auch ohne Platz verbraucht")
 
 
 func test_merge_migration() -> void:
