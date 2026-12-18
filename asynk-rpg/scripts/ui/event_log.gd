@@ -67,6 +67,8 @@ static func describe(move: Dictionary, state: GameState) -> String:
 			return "%s war bei einem Dorf" % who
 		GameRules.TYPE_STORE:
 			return "%s war in seinem Lager" % who
+		GameRules.TYPE_BUILD:
+			return "%s hat gebaut: %s" % [who, Buildings.info(str(move.get("building", ""))).get("name", "")]
 		Combat.TYPE_ATTACK:
 			return "%s hat angegriffen!" % who
 	return ""

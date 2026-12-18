@@ -43,6 +43,7 @@ func _init() -> void:
 	test_actions_and_collect_item()
 	test_modes()
 	test_merge_migration()
+	test_buildings()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1450,6 +1451,50 @@ func test_modes() -> void:
 	var ab := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.ABENTEUER))
 	check(not GameRules.check_winner(ab)["over"] and GameRules.has_feature(ab, "combat"), "Abenteuer: Kampf an, kein Ziel")
 	check(GameState.from_json(ab.to_json()).settings["mode"] == GameModes.ABENTEUER, "Modus im Spielstand")
+
+
+## Gebaeude im eigenen Lager: Kosten, Aktion, Tragen, Ertrag je Runde, Modus-Schalter.
+func test_buildings() -> void:
+	var m := small_map()
+	var b := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	var build := {"type": GameRules.TYPE_BUILD, "player": 0, "round": b.round_number, "building": Buildings.LAGERHAUS}
+	check(GameRules.validate(b, m, build) != "", "Ohne Rohstoffe kein Bau")
+	b.players[0]["inv"]["holz"] = 4
+	b.players[0]["inv"]["stein"] = 2
+	var carry0 := b.carry_limit(0)
+	check(GameRules.validate(b, m, build) == "", "Lagerhaus mit Rohstoffen im Lager erlaubt")
+	var act0: int = b.players[0]["actions_left"]
+	GameRules.apply(b, build)
+	check(b.players[0]["inv"]["holz"] == 0 and b.players[0]["inv"]["stein"] == 0, "Bau kostet die Rohstoffe")
+	check(b.players[0]["actions_left"] == act0 - 1, "Bau kostet eine Aktion")
+	check(b.players[0]["bau"] == ["lagerhaus"], "Lagerhaus steht im Spielstand")
+	check(b.carry_limit(0) == carry0 + 4, "Lagerhaus: +4 Tragen")
+	check(GameRules.validate(b, m, build) != "", "Jedes Gebaeude nur einmal")
+	b.players[0]["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(b, m, {"type": GameRules.TYPE_BUILD, "player": 0, "round": b.round_number,
+		"building": Buildings.SAMMELSTATION}) != "", "Nur im eigenen Lager bauen")
+	b.players[0]["pos"] = b.players[0]["camp"]
+	var b2 := GameState.from_json(b.to_json())
+	check(b2.players[0]["bau"] == ["lagerhaus"] and b2.carry_limit(0) == carry0 + 4, "Gebaeude ueberleben JSON")
+	# Sammelstation liefert je Runde, nie ueber die Tragegrenze
+	b.players[1]["bau"] = [Buildings.SAMMELSTATION]
+	Buildings.produce(b)
+	check(b.players[1]["inv"]["kraeuter"] == 1 and b.players[1]["inv"]["obst"] == 1, "Sammelstation: 1 Kraeuter, 1 Obst je Runde")
+	b.players[1]["inv"]["kraeuter"] = b.carry_limit(1)
+	Buildings.produce(b)
+	check(b.players[1]["inv"]["kraeuter"] == b.carry_limit(1), "Ertrag bleibt an der Tragegrenze")
+	# Modus ohne Bauen: Zug abgelehnt; Eintrag im Lager nur bei Bauen
+	var frei := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.FREI))
+	frei.players[0]["inv"]["holz"] = 9
+	frei.players[0]["inv"]["stein"] = 9
+	check(GameRules.validate(frei, m, {"type": GameRules.TYPE_BUILD, "player": 0, "round": frei.round_number,
+		"building": Buildings.LAGERHAUS}) != "", "Im Modus Frei kein Bauen")
+	var entries := GameRules.actions_at(b, m, null, 0, Vector2i(0, 0))
+	var found := false
+	for e in entries:
+		if e["action"] == "build" and e["target"] == Buildings.SAMMELSTATION:
+			found = true
+	check(found, "Lager-Menue: Bauen-Eintrag")
 
 
 func test_merge_migration() -> void:

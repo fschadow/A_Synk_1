@@ -262,6 +262,13 @@ func request_tribe(type: String, village_id: String, extra := {}) -> bool:
 	return _request([GameRules.make_tribe_move(state, objects, type, village_id, extra)])
 
 
+## Gebaeude im eigenen Lager bauen (building = ID aus Buildings).
+func request_build(building: String) -> bool:
+	if not _may_act():
+		return false
+	return _request([Buildings.make_build(state, building)])
+
+
 ## Lager: amount > 0 einlagern, < 0 holen.
 func request_store(item: String, amount: int) -> bool:
 	if not _may_act():

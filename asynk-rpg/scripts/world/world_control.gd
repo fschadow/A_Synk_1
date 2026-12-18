@@ -373,6 +373,8 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 			tile_info.show_at(cell, tile_menu.position)
 		"store":
 			_store_dialog.open()
+		"build":
+			Session.request_build(entry["target"])
 		ResourceConfig.ACT_WALK:
 			walk_to(cell)
 		ResourceConfig.ACT_FELL:

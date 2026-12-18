@@ -59,6 +59,7 @@ const TYPE_SET_GOAL := "set_goal"
 const TYPE_INVESTIGATE := "investigate"
 const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
+const TYPE_BUILD := "build"  # Gebaeude im eigenen Lager (Feature "building")
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
 ## Teams: einladen, annehmen/ablehnen, verlassen.
@@ -433,6 +434,7 @@ static func _maybe_advance(state: GameState) -> void:
 		if state.season() >= 0 and Terrain.season_for(state.round_number + 1, length) != state.season():
 			Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
 		state.round_number += 1
+		Buildings.produce(state)  # Gebaeude liefern jede neue Runde
 	state.turn_player = next
 	for i in state.group(next):
 		state.players[i]["done"] = false
@@ -450,6 +452,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 	var feature: String = Combat.MOVE_FEATURES.get(move.get("type"), "")
 	if feature != "" and not has_feature(state, feature):
 		return "%s ist in diesem Spielmodus aus" % FEATURE_NAMES.get(feature, feature)
+	if move.get("type") == TYPE_BUILD and not has_feature(state, "building"):
+		return "Bauen ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
@@ -501,6 +505,8 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 			return _validate_investigate(state, move, objects)
 		TYPE_TRAIN:
 			return _validate_train(state, move)
+		TYPE_BUILD:
+			return Buildings.validate(state, move, player)
 		TYPE_CHOOSE_PATH:
 			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
 		TYPE_QUEST:
@@ -774,6 +780,8 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 			_apply_harvest(state, m)
 		TYPE_INVESTIGATE:
 			_apply_investigate(state, m)
+		TYPE_BUILD:
+			Buildings.apply_build(state, m)
 		TYPE_TRAIN:
 			var me := state.players[m["player"]]
 			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
@@ -1236,6 +1244,18 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			else:
 				e["enabled"] = true
 		out.append(e)
+	# Gebaeude im eigenen Lager (nur mit Feature "building").
+	if cell == me["camp"] and has_feature(state, "building"):
+		for id in Buildings.ORDER:
+			var b := Buildings.info(id)
+			var e := {"id": "build_" + id, "action": "build", "item": "", "target": id,
+				"text": "Bauen: %s (%s)" % [b["name"], Buildings.cost_text(id)], "enabled": false, "reason": ""}
+			if not my_turn:
+				e["reason"] = not_turn
+			else:
+				e["reason"] = Buildings.validate(state, Buildings.make_build(state, id), player)
+				e["enabled"] = e["reason"] == ""
+			out.append(e)
 	if objects == null:
 		return out
 	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus). Jedes
@@ -1361,7 +1381,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

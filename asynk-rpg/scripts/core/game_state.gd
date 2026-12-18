@@ -100,6 +100,7 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"companion2": {},
 		"xp": {},
 		"paths": [],
+		"bau": [],
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
 		"goal": null,
@@ -172,7 +173,8 @@ func move_points(i: int) -> int:
 ## Tragegrenze je Rohstoff (STR + END, Baer-Begleiter +5).
 func carry_limit(i: int) -> int:
 	var p := players[i]
-	return Attributes.effect(p["char"], "carry") + int(Specs.ability(p)["carry"]) + _warden_bonus(i)
+	return Attributes.effect(p["char"], "carry") + int(Specs.ability(p)["carry"]) + _warden_bonus(i) \
+		+ Buildings.carry_bonus(p.get("bau", []))
 
 
 ## Sichtweite in Feldern (PER + INT, Raben-/Fuchs-/Eulen-Begleiter mehr).
@@ -348,6 +350,7 @@ func to_dict() -> Dictionary:
 			"companion2": p.get("companion2", {}).duplicate(),
 			"xp": p.get("xp", {}).duplicate(),
 			"paths": p.get("paths", []).duplicate(),
+			"bau": p.get("bau", []).duplicate(),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
@@ -401,6 +404,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"companion2": p.get("companion2", {}) if p.get("companion2", {}) is Dictionary else {},
 			"xp": _int_dict(p.get("xp", {})),
 			"paths": Array(p.get("paths", [])).map(func(x): return str(x)),
+			"bau": Array(p.get("bau", [])).map(func(x): return str(x)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
