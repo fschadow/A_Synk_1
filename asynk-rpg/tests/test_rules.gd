@@ -46,6 +46,7 @@ func _init() -> void:
 	test_buildings()
 	test_werkstatt()
 	test_fahrzeuge()
+	test_projekte()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1575,6 +1576,123 @@ func test_werkstatt() -> void:
 	check(run_action(u, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Abbauen kurz vor der Grenze")
 	check(u.players[0]["inv"][ResourceConfig.STEIN] == u.carry_limit(0), "Bonus nur mit Platz im Traglimit")
 	check(u.players[0]["werkzeug"][Crafting.SPITZHACKE] == 4, "Nutzung auch ohne Platz verbraucht")
+
+
+const PROJ_OBJECTS := {"3,3,V": "village_biber_0", "0,3,V": "village_dachs_0"}
+
+
+## Spielstand im Aufbau-Modus mit n Spielern, alle am Biber-Dorf 3,3 mit Holz/Stein.
+func proj_state(n: int, m: HexMap) -> GameState:
+	var starts: Array[Vector2i] = [Vector2i(0, 0), Vector2i(5, 5), Vector2i(5, 0)]
+	var s := GameState.new_game(["A", "B", "C"].slice(0, n), starts.slice(0, n), 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	s.villages = PROJ_OBJECTS.duplicate()
+	var cell: Vector2i = GameRules.work_cells(s, m, "3,3,V")[0]
+	for p in s.players:
+		p["pos"] = cell
+		p["inv"]["holz"] = 9
+		p["inv"]["stein"] = 9
+	return s
+
+
+func proj_do(s: GameState, m: HexMap, i: int, village: String, item: String, amount: int, project := "") -> String:
+	s.current_player = i
+	var mv := Projects.make_contribute(s, village, item, amount, project)
+	var err := GameRules.validate(s, m, mv, WorldObjects.from_dict(PROJ_OBJECTS))
+	if err == "":
+		GameRules.apply(s, JSON.parse_string(JSON.stringify(mv)))  # Zug wie aus dem Netz
+	return err
+
+
+func test_projekte() -> void:
+	var m := small_map()
+	# 1 Spieler: Start, Beitrag, Grenzen, Fertigstellung
+	var s := proj_state(1, m)
+	var me: Dictionary = s.players[0]
+	check(proj_do(s, m, 0, "3,3,V", "holz", 1) == "In diesem Dorf läuft kein Projekt", "Ohne Start kein Beitrag")
+	check(proj_do(s, m, 0, "3,3,V", "stein", 1, Projects.STEINWEG) == "Dieses Projekt gibt es in diesem Dorf nicht",
+		"Steinweg nicht beim Biber-Dorf")
+	check(proj_do(s, m, 0, "3,3,V", "holz", 1, "turm") == "Unbekanntes Projekt", "Unbekanntes Projekt abgelehnt")
+	me["pos"] = Vector2i(0, 0)
+	check(proj_do(s, m, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "Geh näher ans Dorf heran", "Nur am Dorf")
+	me["pos"] = GameRules.work_cells(s, m, "3,3,V")[0]
+	check(proj_do(s, m, 0, "3,3,V", "holz", 7, Projects.BRUECKE).begins_with("Das Projekt braucht nur noch"),
+		"Start: nicht mehr als die Kosten")
+	check(proj_do(s, m, 0, "3,3,V", "holz", 3, Projects.BRUECKE) == "", "Bruecke gestartet")
+	check(s.projekte.has("3,3,V") and s.projekte["3,3,V"]["project"] == Projects.BRUECKE, "Projekt am Dorf gebunden")
+	check(me["inv"]["holz"] == 6, "Holz aus dem Inventar")
+	check(Projects.remaining(Projects.active(s, "3,3,V")) == {"holz": 3, "stein": 4}, "Restbedarf 3 Holz, 4 Stein")
+	check(proj_do(s, m, 0, "3,3,V", "stein", 1, Projects.STEINWEG).begins_with("In diesem Dorf läuft schon ein Projekt"),
+		"Nur ein Projekt je Dorf")
+	check(proj_do(s, m, 0, "3,3,V", "holz", 4).begins_with("Das Projekt braucht nur noch"), "Restbedarf-Grenze")
+	check(proj_do(s, m, 0, "3,3,V", "aeste", 1).begins_with("Das Projekt braucht kein"), "Unnoetiger Rohstoff abgelehnt")
+	me["inv"]["stein"] = 2
+	check(proj_do(s, m, 0, "3,3,V", "stein", 3) == "Davon hast du nicht genug", "Nicht mehr als im Inventar")
+	me["inv"]["stein"] = 9
+	check(proj_do(s, m, 0, "3,3,V", "holz", 3) == "", "Beitrag ohne Projekt-ID")
+	check(proj_do(s, m, 0, "3,3,V", "stein", 3, Projects.BRUECKE) == "", "Beitrag mit gleicher Projekt-ID")
+	check(s.projekte.has("3,3,V") and int(me.get("ruf_bonus", 0)) == 0, "Noch nicht fertig, noch kein Ruf")
+	# JSON-Roundtrip mit laufendem Projekt
+	var s2 := GameState.from_json(s.to_json())
+	check(s2.projekte == s.projekte, "Projekt ueberlebt JSON")
+	check(proj_do(s, m, 0, "3,3,V", "stein", 1) == "", "Letzter Stein")
+	check(not s.projekte.has("3,3,V"), "Fertig: Dorf wieder frei")
+	check(int(me["ruf_bonus"]) == 2 and GameModes.ruf(me) == 2, "1 Spieler: 2 Ruf")
+	check(GameState.from_json(s.to_json()).players[0]["ruf_bonus"] == 2, "Ruf-Bonus ueberlebt JSON")
+	check(proj_do(s, m, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "", "Nach Fertigstellung neues Projekt moeglich")
+	var old := GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]})
+	check(old.projekte == {} and old.players[0]["ruf_bonus"] == 0, "Alter Stand: keine Projekte, kein Ruf-Bonus")
+	# Dachs-Dorf: Steinweg, nicht Bruecke
+	var d := proj_state(1, m)
+	d.players[0]["pos"] = GameRules.work_cells(d, m, "0,3,V")[0]
+	check(proj_do(d, m, 0, "0,3,V", "holz", 1, Projects.BRUECKE) == "Dieses Projekt gibt es in diesem Dorf nicht",
+		"Bruecke nicht beim Dachs-Dorf")
+	check(proj_do(d, m, 0, "0,3,V", "stein", 8, Projects.STEINWEG) == "", "Steinweg in einem Zug")
+	check(d.projekte.is_empty() and int(d.players[0]["ruf_bonus"]) == 2, "Steinweg fertig, 2 Ruf")
+	# 2 Spieler: 7 zu 3 -> Topf 4: 3 und 1
+	var t := proj_state(2, m)
+	proj_do(t, m, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
+	proj_do(t, m, 0, "3,3,V", "stein", 1)
+	check(proj_do(t, m, 1, "3,3,V", "stein", 3) == "", "Zweiter Spieler gibt dazu")
+	check(t.projekte.is_empty(), "2 Spieler: fertig")
+	check(int(t.players[0]["ruf_bonus"]) == 3 and int(t.players[1]["ruf_bonus"]) == 1, "2 Spieler 7:3 -> 3 und 1 Ruf")
+	# 2 Spieler gleich: 5 zu 5 -> 2 und 2
+	var e := proj_state(2, m)
+	proj_do(e, m, 0, "3,3,V", "holz", 5, Projects.BRUECKE)
+	proj_do(e, m, 1, "3,3,V", "holz", 1)
+	proj_do(e, m, 1, "3,3,V", "stein", 4)
+	check(int(e.players[0]["ruf_bonus"]) == 2 and int(e.players[1]["ruf_bonus"]) == 2, "2 Spieler 5:5 -> je 2 Ruf")
+	# 3 Spieler: 8:1:1 -> Topf 6: 4, 1, 1 (jeder mindestens 1)
+	var u := proj_state(3, m)
+	proj_do(u, m, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
+	proj_do(u, m, 0, "3,3,V", "stein", 2)
+	proj_do(u, m, 1, "3,3,V", "stein", 1)
+	proj_do(u, m, 2, "3,3,V", "stein", 1)
+	check(u.projekte.is_empty(), "3 Spieler: fertig")
+	check([int(u.players[0]["ruf_bonus"]), int(u.players[1]["ruf_bonus"]), int(u.players[2]["ruf_bonus"])] == [4, 1, 1],
+		"3 Spieler 8:1:1 -> 4, 1, 1 Ruf")
+	# 3 Spieler, Gleichstand beim groessten Beitrag: 2:3:3 -> 1, 3, 2 (Rest an kleineren Index)
+	var g := proj_state(3, m)
+	for p in g.players:
+		p["pos"] = GameRules.work_cells(g, m, "0,3,V")[0]
+	proj_do(g, m, 0, "0,3,V", "stein", 2, Projects.STEINWEG)
+	proj_do(g, m, 1, "0,3,V", "stein", 3)
+	proj_do(g, m, 2, "0,3,V", "stein", 3)
+	check(g.projekte.is_empty(), "Steinweg mit 3 Spielern fertig")
+	check([int(g.players[0]["ruf_bonus"]), int(g.players[1]["ruf_bonus"]), int(g.players[2]["ruf_bonus"])] == [1, 3, 2],
+		"3 Spieler 2:3:3 -> 1, 3, 2 Ruf (Rest an kleineren Index)")
+	# Unbeteiligte bekommen nichts, Topf haengt nur an Beteiligten
+	check(Projects.distribute_ruf(g, {str(g.players[1]["id"]): {"stein": 8}}) == {1: 2}, "Nur Beteiligte: 1 Spieler -> 2 Ruf")
+	# Aufbau-Sieg zaehlt den Ruf-Bonus mit
+	var win := proj_state(2, m)
+	win.players[0]["ruf_bonus"] = int(win.settings.get("win", {}).get("target", 5))
+	check(GameRules.check_winner(win)["over"] and GameRules.check_winner(win)["winner"] == 0, "Ruf aus Projekten gewinnt im Aufbau")
+	# Modus ohne Bauen
+	var frei := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.FREI))
+	frei.villages = PROJ_OBJECTS.duplicate()
+	frei.players[0]["pos"] = GameRules.work_cells(frei, m, "3,3,V")[0]
+	frei.players[0]["inv"]["holz"] = 9
+	check(proj_do(frei, m, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "Bauen ist in diesem Spielmodus aus",
+		"Im Modus Frei keine Projekte")
 
 
 func test_fahrzeuge() -> void:

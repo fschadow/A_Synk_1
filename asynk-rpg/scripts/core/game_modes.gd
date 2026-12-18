@@ -115,9 +115,9 @@ static func _normalize(settings: Dictionary) -> Dictionary:
 	return s
 
 
-## Ruf eines Spielers (Aufbau-Modus).
+## Ruf eines Spielers (Aufbau-Modus): Auftraege + Ruf aus Dorf-Bauprojekten.
 static func ruf(player: Dictionary) -> int:
-	return player.get("quests", []).size()
+	return player.get("quests", []).size() + int(player.get("ruf_bonus", 0))
 
 
 ## Punkte eines Spielers (Punkte-Rennen).

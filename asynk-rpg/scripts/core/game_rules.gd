@@ -61,6 +61,7 @@ const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
 const TYPE_BUILD := "build"  # Gebaeude im eigenen Lager (Feature "building")
 const TYPE_CRAFT := "craft"  # Werkzeug ("tool") oder Fahrzeug ("vehicle") in der Werkstatt (Feature "building")
+const TYPE_PROJECT := "project"  # Rohstoffe in ein Dorf-Bauprojekt geben (Feature "building", siehe Projects)
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
 ## Teams: einladen, annehmen/ablehnen, verlassen.
@@ -460,7 +461,7 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 	var feature: String = Combat.MOVE_FEATURES.get(move.get("type"), "")
 	if feature != "" and not has_feature(state, feature):
 		return "%s ist in diesem Spielmodus aus" % FEATURE_NAMES.get(feature, feature)
-	if move.get("type") == TYPE_BUILD and not has_feature(state, "building"):
+	if move.get("type") in [TYPE_BUILD, TYPE_PROJECT] and not has_feature(state, "building"):
 		return "Bauen ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_CRAFT and not has_feature(state, "building"):
 		if move.has("vehicle"):
@@ -523,6 +524,8 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 			if move.has("vehicle"):
 				return Vehicles.validate(state, move, player)
 			return Crafting.validate(state, move, player)
+		TYPE_PROJECT:
+			return Projects.validate(state, map, move, objects, player)
 		TYPE_CHOOSE_PATH:
 			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
 		TYPE_QUEST:
@@ -803,6 +806,8 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 				Vehicles.apply_craft(state, m)
 			else:
 				Crafting.apply_craft(state, m)
+		TYPE_PROJECT:
+			Projects.apply_contribute(state, m)
 		TYPE_TRAIN:
 			var me := state.players[m["player"]]
 			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
@@ -1406,7 +1411,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool", "vehicle"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool", "vehicle", "village", "project"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

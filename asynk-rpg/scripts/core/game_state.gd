@@ -60,6 +60,8 @@ var explored: Dictionary = {}
 var memory: Dictionary = {}
 ## Untersuchte besondere Orte: Orts-ID -> Spieler-ID (wer zuerst kam, siehe Sites)
 var sites: Dictionary = {}
+## Dorf-Bauprojekte: Dorf-ID -> {"project": id, "contrib": {Spieler-ID: {item: n}}} (siehe Projects)
+var projekte: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
 ## Ohne Karte ist alles flach.
 var map: HexMap = null
@@ -355,6 +357,7 @@ func to_dict() -> Dictionary:
 			"bau": p.get("bau", []).duplicate(),
 			"werkzeug": p.get("werkzeug", {}).duplicate(),
 			"fahrzeug": p.get("fahrzeug", []).duplicate(),
+			"ruf_bonus": int(p.get("ruf_bonus", 0)),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
@@ -380,6 +383,7 @@ func to_dict() -> Dictionary:
 		"sites": sites.duplicate(),
 		"offers": offers.duplicate(true),
 		"offer_seq": offer_seq,
+		"projekte": projekte.duplicate(true),
 	}
 
 
@@ -411,6 +415,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"bau": Array(p.get("bau", [])).map(func(x): return str(x)),
 			"werkzeug": _int_dict(p.get("werkzeug", {})),
 			"fahrzeug": Array(p.get("fahrzeug", [])).map(func(x): return str(x)),
+			"ruf_bonus": int(p.get("ruf_bonus", 0)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
@@ -435,6 +440,18 @@ static func from_dict(d: Dictionary) -> GameState:
 	s.alliances = _int_values(d.get("alliances", {}))
 	s.needs_done = _dict(d.get("needs_done", {})).duplicate(true)
 	s.offer_seq = int(d.get("offer_seq", 0))
+	var raw_proj = d.get("projekte", {})
+	if raw_proj is Dictionary:
+		for vid in raw_proj:
+			var e = raw_proj[vid]
+			if not (e is Dictionary):
+				continue
+			var contrib := {}
+			var raw_c = e.get("contrib", {})
+			if raw_c is Dictionary:
+				for pid in raw_c:
+					contrib[str(pid)] = _int_dict(raw_c[pid])
+			s.projekte[str(vid)] = {"project": str(e.get("project", "")), "contrib": contrib}
 	for o in d.get("offers", []):
 		if o is Dictionary:
 			var clean := {"id": str(o["id"]), "from": int(o["from"]), "to": int(o["to"]), "round": int(o.get("round", 1)),
