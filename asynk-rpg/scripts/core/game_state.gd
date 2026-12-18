@@ -62,6 +62,8 @@ var memory: Dictionary = {}
 var sites: Dictionary = {}
 ## Dorf-Bauprojekte: Dorf-ID -> {"project": id, "contrib": {Spieler-ID: {item: n}}} (siehe Projects)
 var projekte: Dictionary = {}
+## Gegner (nur mit Feature combat): id -> {"cell", "kind", "hp", "max_hp"} (siehe Combat)
+var gegner: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
 ## Ohne Karte ist alles flach.
 var map: HexMap = null
@@ -89,6 +91,7 @@ static func new_game(names: Array, start_cells: Array, _steps_per_turn: int = 0,
 
 ## Neuer Spieler-Datensatz (Spielstart und Einstieg ins laufende Spiel).
 static func make_player(index: int, player_name: String, pos: Vector2i, character = {}) -> Dictionary:
+	var c := Attributes.normalize_char(character)
 	return {
 		"id": "p%d" % (index + 1),
 		"name": player_name,
@@ -97,7 +100,8 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"actions_left": 0,
 		"inv": ResourceConfig.empty_inventory(),
 		"quests": [],
-		"char": Attributes.normalize_char(character),
+		"char": c,
+		"lp": Combat.max_lp(c),
 		"companion": {},
 		"companion2": {},
 		"xp": {},
@@ -163,10 +167,11 @@ func action_points(i: int) -> int:
 	return maxi(1, Attributes.effect(players[i]["char"], "actions"))
 
 
-## Zu Beginn eines Zugs: Schritte und Aktionen auffuellen.
+## Zu Beginn eines Zugs: Schritte, Aktionen und Lebenspunkte auffuellen.
 func refill(i: int) -> void:
 	players[i]["steps_left"] = move_points(i)
 	players[i]["actions_left"] = action_points(i)
+	players[i]["lp"] = Combat.max_lp(players[i]["char"])
 
 
 func move_points(i: int) -> int:
@@ -350,6 +355,7 @@ func to_dict() -> Dictionary:
 			"inv": p["inv"].duplicate(),
 			"quests": p.get("quests", []).duplicate(),
 			"char": p["char"].duplicate(true),
+			"lp": int(p.get("lp", Combat.max_lp(p["char"]))),
 			"companion": p.get("companion", {}).duplicate(),
 			"companion2": p.get("companion2", {}).duplicate(),
 			"xp": p.get("xp", {}).duplicate(),
@@ -384,6 +390,7 @@ func to_dict() -> Dictionary:
 		"offers": offers.duplicate(true),
 		"offer_seq": offer_seq,
 		"projekte": projekte.duplicate(true),
+		"gegner": Combat.gegner_to_dict(gegner),
 	}
 
 
@@ -408,6 +415,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"inv": _read_inventory(p.get("inv", {})),
 			"quests": Array(p.get("quests", [])).map(func(q): return str(q)),
 			"char": Attributes.normalize_char(p.get("char", {})),
+			"lp": int(p.get("lp", -1)),
 			"companion": p.get("companion", {}) if p.get("companion", {}) is Dictionary else {},
 			"companion2": p.get("companion2", {}) if p.get("companion2", {}) is Dictionary else {},
 			"xp": _int_dict(p.get("xp", {})),
@@ -426,6 +434,10 @@ static func from_dict(d: Dictionary) -> GameState:
 	for i in s.players.size():
 		if s.players[i]["actions_left"] < 0:
 			s.players[i]["actions_left"] = s.action_points(i) if i == s.current_player else 0
+		# Aeltere Staende ohne Lebenspunkte: volle LP.
+		if s.players[i]["lp"] < 0:
+			s.players[i]["lp"] = Combat.max_lp(s.players[i]["char"])
+	s.gegner = Combat.gegner_from_dict(d.get("gegner", {}))
 	var res: Dictionary = d.get("resources", {})
 	for id in res:
 		var r: Dictionary = res[id]

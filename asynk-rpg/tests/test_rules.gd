@@ -47,6 +47,7 @@ func _init() -> void:
 	test_werkstatt()
 	test_fahrzeuge()
 	test_projekte()
+	test_kampf()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1693,6 +1694,159 @@ func test_projekte() -> void:
 	frei.players[0]["inv"]["holz"] = 9
 	check(proj_do(frei, m, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "Bauen ist in diesem Spielmodus aus",
 		"Im Modus Frei keine Projekte")
+
+
+## Abenteuer-Stand auf der kleinen Karte (Seed waehlbar) mit einem Gegner neben Spieler A.
+func kampf_state(seed_value: int, kind: String, hp: int, mode := GameModes.ABENTEUER) -> GameState:
+	var settings := GameModes.settings_for(mode)
+	settings["map"] = {"seed": seed_value}
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", settings)
+	s.gegner = {"g1": {"cell": Vector2i(1, 0), "kind": kind, "hp": hp, "max_hp": hp}}
+	return s
+
+
+func kampf_do(s: GameState, m: HexMap, target := "g1") -> String:
+	var mv := Combat.make_attack(s, target)
+	var err := GameRules.validate(s, m, mv)
+	if err == "":
+		GameRules.apply(s, JSON.parse_string(JSON.stringify(mv)))  # Zug wie aus dem Netz
+	return err
+
+
+func test_kampf() -> void:
+	var m := small_map()
+	# Feature aus: Angriff abgelehnt
+	var frei := kampf_state(1, Combat.WOLF, 6, GameModes.FREI)
+	check(kampf_do(frei, m) == "Kampf ist in diesem Spielmodus aus", "Kampf: Feature aus -> abgelehnt")
+	check(frei.gegner["g1"]["hp"] == 6, "Kampf: abgelehnter Angriff aendert nichts")
+
+	# Voraussetzungen: Gegner da, Nachbarfeld, erkundet, Aktionen
+	var s := kampf_state(1, Combat.WOLF, 6)
+	check(s.players[0]["lp"] == Combat.max_lp(s.players[0]["char"]) and s.players[0]["lp"] >= Combat.BASE_LP,
+		"Kampf: LP beim Start gesetzt")
+	check(kampf_do(s, m, "g9") == "Dort ist kein Gegner", "Kampf: unbekannte Gegner-ID abgelehnt")
+	s.explored["p1"].erase("1,0")
+	check(kampf_do(s, m) == "Dort ist es dir zu unbekannt", "Kampf: nicht erkundeter Gegner abgelehnt")
+	s.explored["p1"]["1,0"] = 1
+	s.gegner["g1"]["cell"] = Vector2i(3, 0)
+	s.explored["p1"]["3,0"] = 1
+	check(kampf_do(s, m).begins_with("Der Gegner ist zu weit weg"), "Kampf: nur vom Nachbarfeld")
+	s.gegner["g1"]["cell"] = Vector2i(1, 0)
+	s.players[0]["actions_left"] = 0
+	check(kampf_do(s, m) == GameRules.NO_ACTIONS, "Kampf: ohne Aktion kein Angriff")
+	s.players[0]["actions_left"] = 2
+	s.current_player = 1
+	var other := Combat.make_attack(s, "g1")
+	s.current_player = 0
+	check(GameRules.validate(s, m, other) != "", "Kampf: wer nicht am Zug ist, greift nicht an")
+	var start := s.duplicate_state()
+	check(kampf_do(s, m) == "", "Kampf: gueltiger Angriff")
+	var r: Dictionary = s.history[-1].get("kampf", {})
+	check(r.has("wurf") and int(r["wurf"]) >= 1 and int(r["wurf"]) <= 6, "Kampf: Wurf 1..6 im Zug vermerkt")
+	check(s.players[0]["actions_left"] == 1, "Kampf: Angriff kostet 1 Aktion")
+	check(s.gegner["g1"]["hp"] == 6 - int(r["schaden"]), "Kampf: Schaden am Gegner")
+	check(s.players[0]["lp"] == Combat.max_lp(s.players[0]["char"]) - int(r["gegen_schaden"]), "Kampf: Gegenschlag trifft Spieler")
+	check(Combat.result_text(s.history[-1]) != "", "Kampf: Ergebnistext fuers Protokoll")
+
+	# Reproduzierbar: gleicher Stand, gleicher Zug -> gleiches Ergebnis; Replay gleich
+	var twin := start.duplicate_state()
+	kampf_do(twin, m)
+	check(twin.to_dict() == s.to_dict(), "Kampf: zwei gleiche Laeufe wuerfeln gleich")
+	var replayed := start.duplicate_state()
+	check(GameRules.replay(replayed, m, JSON.parse_string(JSON.stringify(s.history.slice(start.history.size())))) == "",
+		"Kampf: Zuege lassen sich nachspielen")
+	check(replayed.to_dict() == s.to_dict(), "Kampf: Replay liefert gleichen Stand")
+	# JSON-Rundreise (gegner, lp, Kampfergebnis)
+	var back := GameState.from_json(s.to_json())
+	var back_d := back.to_dict()
+	var s_d := s.to_dict()
+	back_d.erase("settings")  # map.seed kommt aus JSON als Kommazahl zurueck (unabhaengig vom Kampf)
+	s_d.erase("settings")
+	check(back_d == s_d, "Kampf: Stand ueberlebt JSON")
+	check(back.gegner["g1"]["cell"] == Vector2i(1, 0) and back.players[0]["lp"] == s.players[0]["lp"], "Kampf: gegner/lp gelesen")
+	var old := s.to_dict()
+	old.erase("gegner")
+	for p in old["players"]:
+		p.erase("lp")
+	var migrated := GameState.from_dict(old)
+	check(migrated.gegner.is_empty() and migrated.players[0]["lp"] == Combat.max_lp(migrated.players[0]["char"]),
+		"Kampf: alter Stand ohne gegner/lp -> leer/volle LP")
+
+	# Gegner besiegt: weg, XP, Beute (bis zum Traglimit)
+	var k := kampf_state(2, Combat.WOLF, 1)
+	_set_attrs(k, 0, {"str": 8})
+	var limit := k.carry_limit(0)
+	k.players[0]["inv"]["fasern"] = limit - 1
+	k.players[0]["werkzeug"] = {Crafting.AXT: 1}
+	var xp_before := Specs.xp(k.players[0], "str+end")
+	check(kampf_do(k, m) == "", "Kampf: Angriff auf schwachen Wolf")
+	var kr: Dictionary = k.history[-1]["kampf"]
+	check(kr["gegner_besiegt"] and not k.gegner.has("g1"), "Kampf: besiegter Gegner verschwindet")
+	check(Specs.xp(k.players[0], "str+end") == xp_before + Combat.KILL_XP, "Kampf: Erfahrung fuer Sieg")
+	check(k.players[0]["inv"]["fasern"] == limit and kr["beute"]["fasern"] == 1, "Kampf: Beute gekappt am Traglimit")
+	check(kr["waffe"] == Crafting.AXT and not k.players[0]["werkzeug"].has(Crafting.AXT), "Kampf: Axt hilft und nutzt sich ab")
+	check(int(kr["gegen_wurf"]) == 0 and k.players[0]["lp"] == Combat.max_lp(k.players[0]["char"]), "Kampf: toter Gegner schlaegt nicht zurueck")
+	check(kampf_do(k, m) == "Dort ist kein Gegner", "Kampf: besiegter Gegner nicht mehr angreifbar")
+
+	# Spieler besiegt: zurueck ins Lager, LP 5, halbe Rohstoffe, Zug vorbei
+	var lost: GameState = null
+	for seed_value in range(1, 40):
+		var d := kampf_state(seed_value, Combat.GEIST, 99)
+		d.players[0]["pos"] = Vector2i(3, 3)
+		d.gegner["g1"]["cell"] = Vector2i(4, 3)
+		d.reveal(0, Vector2i(3, 3))
+		d.players[0]["lp"] = 1
+		d.players[0]["inv"]["holz"] = 5
+		d.players[0]["inv"]["stein"] = 1
+		if kampf_do(d, m) == "" and d.history[-1]["kampf"]["spieler_besiegt"]:
+			lost = d
+			break
+	check(lost != null, "Kampf: Spieler kann unterliegen")
+	if lost != null:
+		var me := lost.players[0]
+		check(me["pos"] == me["camp"] and me["lp"] == Combat.DEFEAT_LP, "Kampf: Besiegter im Lager mit 5 LP")
+		check(me["inv"]["holz"] == 3 and me["inv"]["stein"] == 1, "Kampf: Haelfte jedes Rohstoffs verloren")
+		check(me["steps_left"] == 0 and me["actions_left"] == 0, "Kampf: Zug endet nach Niederlage")
+		check(lost.history[-1]["kampf"]["verlust"].get("holz", 0) == 2, "Kampf: Verlust im Zug vermerkt")
+		check(lost.gegner.has("g1"), "Kampf: Gegner bleibt stehen")
+		GameRules.apply(lost, GameRules.make_end_turn(lost))
+		GameRules.apply(lost, GameRules.make_end_turn(lost))
+		check(lost.players[0]["lp"] == Combat.max_lp(lost.players[0]["char"]), "Kampf: neue Runde -> LP wieder voll")
+
+	# Platzierung: deterministisch, Abstand zu Lagern und zueinander, nicht auf gesperrte Felder
+	var cells := []
+	for x in 30:
+		for y in 30:
+			cells.append(Vector2i(x, y))
+	var big := HexMap.from_cells(cells)
+	var place_state := func(mode: String) -> GameState:
+		var settings := GameModes.settings_for(mode)
+		settings["map"] = {"seed": 11}
+		return GameState.new_game(["A", "B"], [Vector2i(3, 3), Vector2i(25, 25)], 0, "t", settings)
+	var p1: GameState = place_state.call(GameModes.ABENTEUER)
+	var p2: GameState = place_state.call(GameModes.ABENTEUER)
+	var blocked: Array = [Vector2i(15, 15), Vector2i(10, 20)]
+	Combat.setup(p1, big, blocked)
+	Combat.setup(p2, big, blocked)
+	check(p1.gegner.size() >= Combat.MIN_ENEMIES, "Kampf: Gegner verteilt")
+	check(Combat.gegner_to_dict(p1.gegner) == Combat.gegner_to_dict(p2.gegner), "Kampf: Verteilung deterministisch")
+	var spaced := true
+	var seen: Array[Vector2i] = []
+	for id in p1.gegner:
+		var e: Dictionary = p1.gegner[id]
+		for p in p1.players:
+			if HexMap.distance(e["cell"], p["camp"]) < Combat.CAMP_GAP:
+				spaced = false
+		for c in seen:
+			if HexMap.distance(e["cell"], c) < Combat.ENEMY_GAP:
+				spaced = false
+		if blocked.has(e["cell"]) or not Combat.KINDS.has(e["kind"]) or e["hp"] != e["max_hp"]:
+			spaced = false
+		seen.append(e["cell"])
+	check(spaced, "Kampf: Abstand zu Lagern/zueinander, nicht auf gesperrten Feldern")
+	var p3: GameState = place_state.call(GameModes.FREI)
+	Combat.setup(p3, big, blocked)
+	check(p3.gegner.is_empty(), "Kampf: ohne Feature keine Gegner")
 
 
 func test_fahrzeuge() -> void:

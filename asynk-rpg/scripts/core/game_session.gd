@@ -92,6 +92,13 @@ func new_game(names: Array = player_names) -> void:
 	for i in state.group(state.turn_player):
 		state.refill(i)
 	_register_villages(state)
+	# Gegner (nur mit Feature combat): nicht auf Doerfer oder besondere Orte.
+	var blocked: Array = []
+	if objects != null:
+		for id in objects.ids():
+			if WorldObjects.id_slot(id) in [WorldObjects.SLOT_VILLAGE, WorldObjects.SLOT_SITE]:
+				blocked.append(WorldObjects.id_cell(id))
+	Combat.setup(state, map, blocked)
 	update_actor()
 	_save()
 	_over_emitted = false

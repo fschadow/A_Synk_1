@@ -839,6 +839,8 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 			Trade.apply_accept(state, m)
 		TYPE_WITHDRAW:
 			Trade.apply_withdraw(state, m)
+		Combat.TYPE_ATTACK:
+			Combat.apply(state, m)  # legt das Ergebnis in m["kampf"] ab
 		TYPE_QUEST:
 			var me := state.players[m["player"]]
 			me["actions_left"] -= QUEST_ACTION_COST
@@ -1434,6 +1436,8 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 		m["char"] = Attributes.normalize_char(move["char"])
 	if move.has("cost"):
 		m["cost"] = int(move["cost"])
+	if move.has("kampf"):
+		m["kampf"] = Combat.normalize_result(move["kampf"])
 	if m["type"] == TYPE_SET_GOAL:
 		var raw = move.get("cell")
 		if raw == null:
