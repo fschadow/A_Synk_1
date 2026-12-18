@@ -49,6 +49,7 @@ func _init() -> void:
 	test_projekte()
 	test_kampf()
 	test_menue_eintraege()
+	test_bruecke()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -2023,6 +2024,85 @@ func test_menue_eintraege() -> void:
 	check(vehicle_ok, "Menue: Fahrzeug-Eintrag (Boot) gefunden und aktiv")
 	check(build_ok, "Menue: Bau-Eintrag (Lagerhaus) gefunden und aktiv")
 	check(not no_reason, "Menue: gesperrte Eintraege haben einen Grund")
+
+
+## Bruecke (Dorfprojekt): Fluss in 2 Feldern Umkreis kostet fuer alle 1 Schritt.
+func test_bruecke() -> void:
+	var types := {}
+	for x in [5, 6, 9]:
+		for y in 3:
+			types[Vector2i(x, y)] = Terrain.RIVER
+	var m := long_map(types)
+	var s := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	var all_known := func(st: GameState) -> void:
+		for p in st.players:
+			var seen := {}
+			for x in 12:
+				for y in 3:
+					seen["%d,%d" % [x, y]] = 1
+			st.explored[p["id"]] = seen
+	all_known.call(s)
+	var base := GameRules.step_cost(s, m, Vector2i(5, 1))
+	check(base > 1, "Ohne Bruecke: Fluss kostet mehr als 1 (%d)" % base)
+	var target := Vector2i(11, 1)
+	var p0 := GameRules.plan_route(s, m, 0, target)
+	var fog := s.duplicate_state()
+	fog.explored = {}
+	var f0 := GameRules.plan_route(fog, m, 0, target, true)
+	s.players[0]["pos"] = Vector2i(4, 1)
+	var r0 := m.reachable(Vector2i(4, 1), [], 1, GameRules.cost_func(s, m))
+	s.players[0]["pos"] = Vector2i(0, 1)
+	# Bruecke bei (3,1): Spalte 5 (Abstand <= 2) billig, Spalte 6 (3) und 9 teuer
+	s.bruecken.append(Vector2i(3, 1))
+	var dists := {}
+	var ok := true
+	for c in types:
+		var d := HexCoord.distance(Vector2i(3, 1), c)
+		dists[d] = true
+		if GameRules.step_cost(s, m, c) != (1 if d <= GameRules.BRIDGE_RADIUS else base):
+			ok = false
+	check(ok and dists.has(2) and dists.has(3), "Bruecke: Fluss bis Abstand 2 kostet 1, ab 3 wie vorher")
+	check(GameRules.step_cost(s, m, Vector2i(4, 1)) == 1, "Bruecke aendert Nicht-Fluss nicht")
+	s.current_player = 1
+	check(GameRules.step_cost(s, m, Vector2i(5, 1)) == 1, "Bruecke gilt fuer alle Spieler")
+	s.current_player = 0
+	# Wegplanung (bekannt und Nebel), Reichweite
+	var p1 := GameRules.plan_route(s, m, 0, target)
+	check(not p0.is_empty() and p1["cost"] == p0["cost"] - (base - 1), "Wegplanung nutzt die Bruecke")
+	var f1 := GameRules.plan_route(fog, m, 0, target, true)
+	fog.bruecken.append(Vector2i(3, 1))
+	var f2 := GameRules.plan_route(fog, m, 0, target, true)
+	check(f1["cost"] == f0["cost"] and f2["cost"] == f0["cost"] - (base - 1), "Nebel-Weg (echte Kosten) nutzt die Bruecke")
+	s.players[0]["pos"] = Vector2i(4, 1)
+	var r1 := m.reachable(Vector2i(4, 1), [], 1, GameRules.cost_func(s, m))
+	check(not r0.has(Vector2i(5, 1)) and r1.has(Vector2i(5, 1)), "Reichweite: Fluss mit Bruecke in 1 Schritt")
+	# Zug: Pruefung, Anwendung, Replay
+	s.players[0]["steps_left"] = 3
+	var start := s.duplicate_state()
+	var mv := GameRules.make_move_to(s, m, Vector2i(6, 1))
+	check(not mv.is_empty() and int(mv["cost"]) == 1 + base, "Zug ueber Bruecken-Fluss: 1 + %d Schritte" % base)
+	var bad := mv.duplicate(true)
+	bad["cost"] = 2 * base
+	check(GameRules.validate(s, m, bad) == "Schrittkosten passen nicht", "Alte Flusskosten im Zug abgelehnt")
+	check(GameRules.validate(s, m, mv) == "", "Zug mit Bruecke gueltig")
+	GameRules.apply(s, mv)
+	check(s.players[0]["pos"] == Vector2i(6, 1) and s.players[0]["steps_left"] == 3 - (1 + base), "Zug angewendet")
+	var rep := start.duplicate_state()
+	check(GameRules.replay(rep, m, s.history) == "" and rep.players[0]["pos"] == Vector2i(6, 1), "Replay mit Bruecke")
+	# JSON-Roundtrip, alter Stand
+	check(GameState.from_json(s.to_json()).bruecken == s.bruecken, "Bruecken ueberleben JSON")
+	check(GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]}).bruecken.is_empty(),
+		"Alter Stand: keine Bruecken")
+	# Fertiges Projekt traegt das Dorffeld ein (Steinweg nicht)
+	var sm := small_map()
+	var q := proj_state(1, sm)
+	proj_do(q, sm, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
+	check(q.bruecken.is_empty(), "Laufendes Projekt: noch keine Bruecke")
+	proj_do(q, sm, 0, "3,3,V", "stein", 4)
+	check(q.projekte.is_empty() and q.bruecken.size() == 1 and q.bruecken[0] == Vector2i(3, 3), "Fertige Bruecke am Dorffeld")
+	q.players[0]["pos"] = GameRules.work_cells(q, sm, "0,3,V")[0]
+	proj_do(q, sm, 0, "0,3,V", "stein", 8, Projects.STEINWEG)
+	check(q.bruecken.size() == 1, "Steinweg baut keine Bruecke")
 
 
 ## Drive-Spiel: Zugfolge aus mehreren Dateien, KI-Zustaendigkeit, Lobby, Codes.

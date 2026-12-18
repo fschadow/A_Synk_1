@@ -9,6 +9,7 @@ extends RefCounted
 ## Beitrag traegt zusaetzlich "project" (Projekt-ID) und startet das Projekt.
 ## Spielstand: state.projekte = {Dorf-ID: {"project": id, "contrib": {Spieler-ID: {item: n}}}},
 ## player["ruf_bonus"] = Ruf aus Projekten (fehlt = 0).
+## Fertige Bruecke: Dorffeld kommt in state.bruecken (Wirkung: GameRules.cost_func).
 
 const BRUECKE := "bruecke"
 const STEINWEG := "steinweg"
@@ -118,6 +119,10 @@ static func apply_contribute(state: GameState, m: Dictionary) -> void:
 		for idx in ruf:
 			var p := state.players[idx]
 			p["ruf_bonus"] = int(p.get("ruf_bonus", 0)) + int(ruf[idx])
+		if str(entry["project"]) == BRUECKE:
+			var cell := WorldObjects.id_cell(village)
+			if not state.bruecken.has(cell):
+				state.bruecken.append(cell)
 		state.projekte.erase(village)
 
 

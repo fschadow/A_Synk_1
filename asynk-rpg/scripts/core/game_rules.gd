@@ -73,6 +73,8 @@ const TYPE_TEAM_LEAVE := "team_leave"
 const QUEST_ACTION_COST := 1
 const NO_ACTIONS := "Keine Aktionen mehr übrig"
 const MAX_PLAYERS := 20
+## Umkreis einer fertigen Bruecke, in dem Fluss nur 1 Schritt kostet
+const BRIDGE_RADIUS := 2
 
 
 ## Baut einen Bewegungszug fuer den aktuellen Spieler zum Zielfeld.
@@ -118,6 +120,7 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var villages := {}
 	for id in state.villages:
 		villages[WorldObjects.id_cell(id)] = true
+	var bruecken := state.bruecken.duplicate()
 	return func(cell: Vector2i) -> int:
 		if not map.is_walkable(cell) or villages.has(cell):
 			return 0
@@ -136,7 +139,17 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 			cost = mini(cost, river)  # Biber-Begleiter: Fluss kostet weniger
 		if wander >= 1 and kind in Terrain.FOREST_KINDS:
 			cost = maxi(1, cost - 1)  # Wanderer: Wald kostet weniger
+		if kind == Terrain.RIVER and near_bridge(bruecken, cell):
+			cost = 1  # Bruecke (Dorfprojekt): Fluss in der Naehe fuer alle 1 Schritt
 		return cost
+
+
+## Liegt das Feld hoechstens BRIDGE_RADIUS Felder von einer fertigen Bruecke entfernt?
+static func near_bridge(bruecken: Array, cell: Vector2i) -> bool:
+	for b in bruecken:
+		if HexCoord.distance(b, cell) <= BRIDGE_RADIUS:
+			return true
+	return false
 
 
 ## Von wo aus kann man an diesem Objekt arbeiten? Gewaesser vom Feld selbst

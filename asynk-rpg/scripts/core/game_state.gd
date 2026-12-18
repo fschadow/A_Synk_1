@@ -62,6 +62,8 @@ var memory: Dictionary = {}
 var sites: Dictionary = {}
 ## Dorf-Bauprojekte: Dorf-ID -> {"project": id, "contrib": {Spieler-ID: {item: n}}} (siehe Projects)
 var projekte: Dictionary = {}
+## Fertige Bruecken (Projekt "bruecke"): Dorffelder; Fluss in 2 Feldern Umkreis kostet 1 Schritt
+var bruecken: Array[Vector2i] = []
 ## Gegner (nur mit Feature combat): id -> {"cell", "kind", "hp", "max_hp"} (siehe Combat)
 var gegner: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
@@ -390,6 +392,7 @@ func to_dict() -> Dictionary:
 		"offers": offers.duplicate(true),
 		"offer_seq": offer_seq,
 		"projekte": projekte.duplicate(true),
+		"bruecken": bruecken.map(func(c: Vector2i) -> Array: return [c.x, c.y]),
 		"gegner": Combat.gegner_to_dict(gegner),
 	}
 
@@ -464,6 +467,12 @@ static func from_dict(d: Dictionary) -> GameState:
 				for pid in raw_c:
 					contrib[str(pid)] = _int_dict(raw_c[pid])
 			s.projekte[str(vid)] = {"project": str(e.get("project", "")), "contrib": contrib}
+	var raw_br = d.get("bruecken", [])
+	if raw_br is Array:
+		for raw in raw_br:
+			var c = _read_cell(raw)
+			if c != null and not s.bruecken.has(c):
+				s.bruecken.append(c)
 	for o in d.get("offers", []):
 		if o is Dictionary:
 			var clean := {"id": str(o["id"]), "from": int(o["from"]), "to": int(o["to"]), "round": int(o.get("round", 1)),
