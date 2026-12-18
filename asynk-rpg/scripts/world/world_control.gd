@@ -27,6 +27,10 @@ var _trade: TradeDialog
 var _team: TeamDialog
 var tile_info: TileInfoPanel
 var event_log: EventLog
+var toast: Toast
+var hover_tip: HoverTip
+var enemy_view: EnemyView
+var reach_view: ReachView
 var _tap_armed := false
 var _press_ms := 0
 var _pointer := Vector2.ZERO
@@ -48,7 +52,7 @@ func _ready() -> void:
 	Session.move_applied.connect(_maybe_auto_end)
 	Session.move_applied.connect(_check_pending_village)
 	Session.turn_started.connect(func(_p, _s): _pending_village = "")
-	# Jede Ablehnung ("geht nicht") mit kurzem Ton.
+	# Jede Ablehnung ("geht nicht") mit kurzem Ton und als Toast (der Hinweis im Seitenmenue entfaellt dafuer).
 	Session.move_rejected.connect(func(_r): Sfx.play("error"))
 	# Android-Zurueck-Taste fuehrt im Spiel ins Hauptmenue statt die App zu schliessen.
 	get_tree().set_quit_on_go_back(false)
@@ -104,6 +108,20 @@ func _ready() -> void:
 	$CanvasLayer.add_child(event_log)
 	event_log.wait_while = func(): return Hud.is_blocking()
 	event_log.setup(Session)
+	toast = Toast.new()
+	toast.name = "Toast"
+	$CanvasLayer.add_child(toast)
+	Session.move_rejected.connect(toast.push)
+	Session.move_applied.connect(_toast_move)
+	hover_tip = HoverTip.new()
+	hover_tip.name = "HoverTip"
+	$CanvasLayer.add_child(hover_tip)
+	reach_view = ReachView.new()
+	reach_view.name = "ReachView"
+	add_child(reach_view)
+	enemy_view = EnemyView.new()
+	enemy_view.name = "EnemyView"
+	add_child(enemy_view)
 	resource_pips = ResourcePips.new()
 	resource_pips.name = "ResourcePips"
 	add_child(resource_pips)
@@ -231,6 +249,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion or event is InputEventScreenDrag:
 		_pointer = event.position
+	if event is InputEventMouseMotion:
+		_update_hover(event.position)
 	# Tippen/Klicken: genau ein Ereignis je Tipp auswerten. Am Handy kommen ein
 	# Touch- und ein nachgebildetes Maus-Ereignis im selben Frame; frueher wurde
 	# der Tipp darum doppelt gezaehlt und das Feldmenue gleich wieder geschlossen.
@@ -247,6 +267,50 @@ func _unhandled_input(event: InputEvent) -> void:
 		if tap == -1:
 			_tap_armed = false
 		Camera.moveCamera(event, _press_on_world)
+
+
+## Schwebetext: Feldname, wenn die Maus ueber einem Feld mit Aktionen steht.
+func _update_hover(screen_pos: Vector2) -> void:
+	var st := Session.state
+	if st == null or Hud.covers(screen_pos) or tile_menu.visible or event_log.visible:
+		hover_tip.hide_tip()
+		return
+	var cell := _screen_to_cell(screen_pos)
+	if cell == hover_tip._cell and hover_tip.visible:
+		hover_tip.show_for(cell, hover_tip.text, screen_pos)
+		return
+	var who := ResourcePips.viewer(st)
+	var text := ""
+	if Session.map.is_walkable(cell) and not fog.is_fogged(st, cell):
+		var enemy := Combat.enemy_at(st, cell)
+		if enemy != "":
+			text = Combat.info(str(st.gegner[enemy]["kind"])).get("name", "Gegner")
+		else:
+			for e in GameRules.actions_at(st, Session.map, Session.objects, who, cell):
+				if e["action"] != ResourceConfig.ACT_WALK and e["action"] != "info":
+					text = Terrain.NAMES.get(Session.map.kind_at(cell), "")
+					break
+	hover_tip.show_for(cell, text, screen_pos)
+
+
+## Erfolgs-Kurzmeldungen fuer Zuege der Spieler an diesem Geraet.
+func _toast_move(move: Dictionary, state: GameState) -> void:
+	var p := int(move.get("player", -1))
+	if p < 0 or p >= state.players.size() or not Net.controls(p):
+		return
+	var who: String = state.players[p]["name"]
+	match str(move.get("type", "")):
+		GameRules.TYPE_BUILD:
+			toast.push("Gebaut: %s" % Buildings.info(str(move.get("building", ""))).get("name", ""))
+		GameRules.TYPE_CRAFT:
+			if move.has("vehicle"):
+				toast.push("Gebaut: %s" % Vehicles.info(str(move["vehicle"])).get("name", ""))
+			else:
+				toast.push("Hergestellt: %s" % Crafting.info(str(move.get("tool", ""))).get("name", ""))
+		Combat.TYPE_ATTACK:
+			var t := Combat.result_text(move)
+			if t != "":
+				toast.push("%s %s" % [who, t])
 
 
 ## Liegt die Maus gerade ueber einem Menue/Panel (das Mausereignisse annimmt)?
@@ -551,7 +615,16 @@ func _any_unit_moving() -> bool:
 func _on_turn_started(player_index: int, state: GameState) -> void:
 	# Kamera auf die Figur des Spielers setzen, der jetzt dran ist.
 	var cell: Vector2i = state.players[player_index]["pos"]
-	Camera.position = Session.terrain.to_global(Session.terrain.map_to_local(cell))
+	var target: Vector2 = Session.terrain.to_global(Session.terrain.map_to_local(cell))
+	if _cam_tween:
+		_cam_tween.kill()
+	# Am eigenen Geraet weich hingleiten (0,6 s), sonst (fremder Zug) sofort.
+	if Net.controls(player_index) and Camera.is_inside_tree() and Camera.position.distance_to(target) > 1.0 \
+			and state.round_number > 0 and state.history.size() > 0:
+		_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_cam_tween.tween_property(Camera, "position", target, 0.6)
+	else:
+		Camera.position = target
 
 
 ## Kamera weich zur Figur des aktiven Spielers fahren und den Zoom auf den

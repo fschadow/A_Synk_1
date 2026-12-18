@@ -5,6 +5,7 @@ extends Control
 
 var _session: GameSession
 var _title: Label
+var _lp: Label
 var _values := {}
 var _icons := {}
 ## Zuletzt gezeigter Stand (Spieler + Mengen), um Zuwachs aufblinken zu lassen.
@@ -39,6 +40,10 @@ func _build() -> void:
 	_title.add_theme_color_override("font_color", MenuStyle.PARCHMENT_TEXT_DIM)
 	_title.add_theme_font_size_override("font_size", 14)
 	box.add_child(_title)
+	_lp = Label.new()
+	_lp.add_theme_font_size_override("font_size", 18)
+	_lp.visible = false
+	box.add_child(_lp)
 
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -73,6 +78,12 @@ func _refresh(state: GameState) -> void:
 	_last_player = shown
 	_last = me["inv"].duplicate()
 	_title.text = "Rohstoffe · %s" % me["name"]
+	# LP nur im Kampf-Modus. Maximum: 10 + END-Bonus (Combat.max_lp).
+	_lp.visible = GameRules.has_feature(state, "combat")
+	if _lp.visible:
+		var lp := int(me.get("lp", Combat.max_lp(me["char"])))
+		_lp.text = "LP %d/%d" % [lp, Combat.max_lp(me["char"])]
+		_lp.add_theme_color_override("font_color", Color("d02a1c") if lp <= 3 else MenuStyle.PARCHMENT_TEXT)
 	for item in _values:
 		var n: int = me["inv"][item]
 		var label: Label = _values[item]

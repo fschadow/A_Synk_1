@@ -75,7 +75,7 @@ func _ready() -> void:
 		_session.move_applied.connect(func(_m, s): _refresh(s))
 		_session.move_applied.connect(_on_find)
 		_session.turn_started.connect(_on_turn_started)
-		_session.move_rejected.connect(_show_hint)
+		# move_rejected zeigt jetzt der Toast (world_control.gd), nicht mehr der Hinweis hier.
 		_session.game_over.connect(_on_game_over)
 	Net.lobby_changed.connect(_on_lobby_changed)
 
@@ -642,7 +642,7 @@ func _my_turn_now(state: GameState, player_index: int) -> bool:
 ## Hinweis "Du bist dran" in der Bildschirmmitte + Pling (wenn eingeschaltet).
 func notify_my_turn(player_name: String) -> void:
 	var several := not Net.is_active() or Net.local_player_count() > 1
-	_turn_notice.text = ("%s, du bist dran!" % player_name) if several else "Du bist dran!"
+	_turn_notice.text = ("Du bist dran: %s" % player_name) if several else "Du bist dran!"
 	_turn_notice.visible = true
 	_turn_notice.modulate.a = 1.0
 	if _notice_tween:
