@@ -159,8 +159,14 @@ static func setup(state: GameState, map: HexMap, blocked: Array = []) -> void:
 	for p in state.players:
 		camps.append(p["camp"])
 		no_go[p["pos"]] = true
+	# Nur Felder, die man vom ersten Lager aus zu Fuss erreicht (sonst stuende ein
+	# Gegner z. B. auf einer anderen Insel und das Abenteuer endete nie).
+	var reach := {}
+	if not camps.is_empty():
+		for c in map.reachable(camps[0], [], -1, GameRules.cost_func(state, map)):
+			reach[c] = true
 	var count := clampi(map.cell_count() / CELLS_PER_ENEMY, MIN_ENEMIES, MAX_ENEMIES)
-	state.gegner = place(map, func(c): return not no_go.has(c), camps, count, rng)
+	state.gegner = place(map, func(c): return not no_go.has(c) and reach.has(c), camps, count, rng)
 
 
 ## Reine Verteilung (testbar): free(cell) -> bool. Liefert {id: Eintrag}.
@@ -249,14 +255,12 @@ static func apply(state: GameState, m: Dictionary) -> void:
 	var res := {"gegner": id, "kind": e["kind"]}
 	# Spieler schlaegt zu
 	var bonus := attr_bonus(me["char"], "str")
-	var weapon := weapon_of(me)
-	if weapon != "":
-		bonus += WEAPON_BONUS
-		var left := int(me["werkzeug"][weapon]) - 1
-		if left <= 0:
-			me["werkzeug"].erase(weapon)
-		else:
-			me["werkzeug"][weapon] = left
+	# Nur die staerkste Waffe zaehlt (Speer +2 vor Axt/Spitzhacke +1) und verliert 1 Nutzung.
+	var best := Equipment.best_weapon(me)
+	var weapon := str(best.get("id", ""))
+	if not best.is_empty():
+		bonus += int(best["bonus"])
+		Equipment.use_weapon(me, best)
 	var roll := rng.randi_range(1, 6)
 	var hit := roll + bonus >= int(d["verteidigung"])
 	var dmg := maxi(1, 2 + bonus / 2) if hit else 0
@@ -269,7 +273,8 @@ static func apply(state: GameState, m: Dictionary) -> void:
 	if int(e["hp"]) > 0:
 		counter_roll = rng.randi_range(1, 6)
 		counter_hit = counter_roll + int(d["angriff"]) >= PLAYER_DEFENSE + attr_bonus(me["char"], "end")
-		counter_dmg = int(d["angriff"]) if counter_hit else 0
+		# Fellruestung: 1 Schaden weniger (mindestens 0)
+		counter_dmg = maxi(0, int(d["angriff"]) - Equipment.armor(me)) if counter_hit else 0
 		me["lp"] = int(me.get("lp", max_lp(me["char"]))) - counter_dmg
 	res.merge({"gegen_wurf": counter_roll, "gegen_treffer": counter_hit, "gegen_schaden": counter_dmg})
 	# Gegner besiegt: weg, Erfahrung, Beute (bis zum Traglimit)

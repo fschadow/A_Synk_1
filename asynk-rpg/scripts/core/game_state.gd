@@ -68,6 +68,8 @@ var bruecken: Array[Vector2i] = []
 var projekt_stufe: Dictionary = {}
 ## Gegner (nur mit Feature combat): id -> {"cell", "kind", "hp", "max_hp"} (siehe Combat)
 var gegner: Dictionary = {}
+## Koop-Winter: eingelagerte Vorraete je Dorf: Dorf-ID -> {item: n} (siehe DorfVorrat; fehlt = leer)
+var dorf_vorrat: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
 ## Ohne Karte ist alles flach.
 var map: HexMap = null
@@ -113,6 +115,7 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"bau": [],
 		"werkzeug": {},
 		"fahrzeug": [],
+		"ausruestung": {},
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
 		"goal": null,
@@ -194,6 +197,7 @@ func carry_limit(i: int) -> int:
 func sight_range(i: int) -> int:
 	var p := players[i]
 	var base := maxi(1, 2 * (Attributes.effect(p["char"], "sight") + int(Specs.ability(p)["sight"]) + _warden_bonus(i)))
+	base += Buildings.sight_bonus(p)  # Sternwarte
 	# Wissender Stufe 2: auf Huegeln und Bergen +1
 	if map != null and Specs.level(self, i, Specs.SAGE) >= 2 and Sight.height(map, p["pos"]) >= 2:
 		base += 1
@@ -310,7 +314,12 @@ func year() -> int:
 
 ## Wetter dieser Runde (Weather.*, "" ohne Jahreszeiten).
 func weather() -> String:
-	return Weather.for_round(int(settings.get("map", {}).get("seed", 0)), round_number,
+	return weather_in(round_number)
+
+
+## Wetter einer beliebigen Runde (z. B. naechste Runde fuer die Sternwarte).
+func weather_in(round_value: int) -> String:
+	return Weather.for_round(int(settings.get("map", {}).get("seed", 0)), round_value,
 		int(settings.get("season_length", 0)))
 
 
@@ -367,6 +376,7 @@ func to_dict() -> Dictionary:
 			"bau": p.get("bau", []).duplicate(),
 			"werkzeug": p.get("werkzeug", {}).duplicate(),
 			"fahrzeug": p.get("fahrzeug", []).duplicate(),
+			"ausruestung": p.get("ausruestung", {}).duplicate(),
 			"ruf_bonus": int(p.get("ruf_bonus", 0)),
 			"siege": int(p.get("siege", 0)),
 			"camp": [p["camp"].x, p["camp"].y],
@@ -398,6 +408,7 @@ func to_dict() -> Dictionary:
 		"bruecken": bruecken.map(func(c: Vector2i) -> Array: return [c.x, c.y]),
 		"projekt_stufe": projekt_stufe.duplicate(),
 		"gegner": Combat.gegner_to_dict(gegner),
+		"dorf_vorrat": dorf_vorrat.duplicate(true),
 	}
 
 
@@ -430,6 +441,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"bau": Array(p.get("bau", [])).map(func(x): return str(x)),
 			"werkzeug": _int_dict(p.get("werkzeug", {})),
 			"fahrzeug": Array(p.get("fahrzeug", [])).map(func(x): return str(x)),
+			"ausruestung": _int_dict(p.get("ausruestung", {})),
 			"ruf_bonus": int(p.get("ruf_bonus", 0)),
 			"siege": int(p.get("siege", 0)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
@@ -479,6 +491,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			if c != null and not s.bruecken.has(c):
 				s.bruecken.append(c)
 	s.projekt_stufe = _int_dict(d.get("projekt_stufe", {}))
+	s.dorf_vorrat = _int_values(d.get("dorf_vorrat", {}))
 	for o in d.get("offers", []):
 		if o is Dictionary:
 			var clean := {"id": str(o["id"]), "from": int(o["from"]), "to": int(o["to"]), "round": int(o.get("round", 1)),

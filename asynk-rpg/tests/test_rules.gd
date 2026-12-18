@@ -51,6 +51,7 @@ func _init() -> void:
 	test_menue_eintraege()
 	test_bruecke()
 	test_regeln_v2()
+	test_ausbau()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1447,10 +1448,10 @@ func test_modes() -> void:
 	# Koop: gemeinsam genug Auftraege vor Winterende
 	var k := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
 	check(not GameRules.check_winner(k)["over"], "Koop: am Anfang nicht vorbei")
-	k.players[0]["quests"] = ["a", "b", "c"]
-	k.players[1]["quests"] = ["d", "e", "f"]
+	k.players[0]["quests"] = ["a", "b", "c", "g", "h"]
+	k.players[1]["quests"] = ["d", "e", "f", "i", "j"]
 	var rk := GameRules.check_winner(k)
-	check(rk["over"] and rk["team"], "Koop: 6 Auftraege zusammen -> alle gewinnen")
+	check(rk["over"] and rk["team"], "Koop: genug Auftraege zusammen (ohne Doerfer kein Vorrat noetig) -> alle gewinnen")
 	k.players[1]["quests"] = ["d"]
 	k.round_number = GameModes.first_winter_end(2) + 1
 	var lk := GameRules.check_winner(k)
@@ -2461,3 +2462,233 @@ func test_drive_game() -> void:
 	check(tm["error"] == "" and tm["moves"].size() == 3 and tm["moves"][1][2] == "host", "Host-Zuege gelten")
 	check(tm["overridden"] == {"gast": 1}, "Gast ab Zug 1 verdraengt (auch spaetere)")
 	check(DriveGame.merge(tk, 0)["error"] != "", "Ohne Host-Vorrang: Fehler")
+
+
+## Ausbau: neue Gebaeude, Kampf-Ausruestung, Koop-Wintervorraete, KI-Verhalten, JSON.
+func test_ausbau() -> void:
+	var m := small_map()
+	var vobj := WorldObjects.from_dict(PROJ_OBJECTS)
+	# --- Gebaeude
+	for id in [Buildings.HANDELSPLATZ, Buildings.BIBLIOTHEK, Buildings.STERNWARTE]:
+		check(Buildings.ORDER.has(id) and not Buildings.info(id)["cost"].is_empty(), "Ausbau: %s im Bau-Menue" % id)
+	var b := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU, {}, 10))
+	b.players[0]["inv"]["holz"] = 9
+	b.players[0]["inv"]["stein"] = 9
+	b.players[0]["inv"]["fasern"] = 2
+	b.players[0]["actions_left"] = 3
+	var hp := Buildings.make_build(b, Buildings.HANDELSPLATZ)
+	check(GameRules.validate(b, m, hp) == "", "Ausbau: Handelsplatz baubar")
+	GameRules.apply(b, hp)
+	check(b.players[0]["inv"]["fasern"] == 0 and Buildings.has(b.players[0], Buildings.HANDELSPLATZ), "Ausbau: Handelsplatz kostet und steht")
+	check(GameRules.validate(b, m, Buildings.make_build(b, Buildings.HANDELSPLATZ)) != "", "Ausbau: Handelsplatz nur einmal")
+	# Handel mit Dorf: doppelte Beziehungspunkte
+	var tr := func(with_hp: bool) -> int:
+		var s := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+		s.villages = PROJ_OBJECTS.duplicate()
+		s.players[0]["pos"] = GameRules.work_cells(s, m, "3,3,V")[0]
+		s.players[0]["inv"]["stein"] = 2
+		if with_hp:
+			s.players[0]["bau"] = [Buildings.HANDELSPLATZ]
+		Diplomacy.set_relation(s, 0, "3,3,V", 30)
+		var mv := GameRules.make_tribe_move(s, vobj, GameRules.TYPE_TRADE, "3,3,V", {"index": 0})
+		if GameRules.validate(s, m, mv, vobj) != "":
+			return -99
+		GameRules.apply(s, mv)
+		return Diplomacy.relation(s, 0, "3,3,V", "village_biber_0") - 30
+	check(int(tr.call(false)) == Diplomacy.TRADE_POINTS and int(tr.call(true)) == 2 * Diplomacy.TRADE_POINTS,
+		"Ausbau: Handelsplatz verdoppelt Handelspunkte")
+	# Bibliothek: +50 % Erfahrung, aufgerundet
+	var xp_p := {"bau": [Buildings.BIBLIOTHEK], "xp": {}}
+	Specs.add_xp(xp_p, "str+end", 3)
+	check(Specs.xp(xp_p, "str+end") == 5, "Ausbau: Bibliothek 3 -> 5 Erfahrung")
+	var xp_q := {"bau": [], "xp": {}}
+	Specs.add_xp(xp_q, "str+end", 3)
+	check(Specs.xp(xp_q, "str+end") == 3, "Ausbau: ohne Bibliothek normale Erfahrung")
+	# Sternwarte: Sicht +1, Wetter der naechsten Runde
+	var sight0 := b.sight_range(0)
+	check(Buildings.forecast_weather(b, 0) == "", "Ausbau: ohne Sternwarte keine Vorhersage")
+	b.players[0]["bau"].append(Buildings.STERNWARTE)
+	check(b.sight_range(0) == sight0 + 1, "Ausbau: Sternwarte +1 Sicht")
+	check(Buildings.forecast_weather(b, 0) == b.weather_in(b.round_number + 1) and Buildings.forecast_weather(b, 0) != "",
+		"Ausbau: Sternwarte sagt Wetter der naechsten Runde")
+	var b2 := GameState.from_json(b.to_json())
+	check(b2.players[0]["bau"] == b.players[0]["bau"] and b2.sight_range(0) == sight0 + 1, "Ausbau: Gebaeude ueberleben JSON")
+
+	# --- Ausruestung
+	var ab := kampf_state(3, Combat.GEIST, 99)
+	var me: Dictionary = ab.players[0]
+	me["inv"]["holz"] = 9
+	me["inv"]["stein"] = 9
+	me["inv"]["fasern"] = 9
+	me["actions_left"] = 5
+	check(GameRules.validate(ab, m, Equipment.make_craft(ab, Equipment.SPEER)) == "Dafür brauchst du eine Werkstatt", "Ausbau: Speer braucht Werkstatt")
+	var fell := Equipment.make_craft(ab, Equipment.FELLRUESTUNG)
+	check(GameRules.validate(ab, m, fell) == "", "Ausbau: Fellruestung ohne Werkstatt im Lager")
+	GameRules.apply(ab, JSON.parse_string(JSON.stringify(fell)))
+	check(me["inv"]["fasern"] == 5 and me["inv"]["holz"] == 8 and Equipment.has(me, Equipment.FELLRUESTUNG), "Ausbau: Fellruestung kostet und gehoert dir")
+	check(GameRules.validate(ab, m, fell) != "", "Ausbau: Fellruestung nur einmal")
+	me["bau"] = [Buildings.WERKSTATT]
+	var speer := Equipment.make_craft(ab, Equipment.SPEER)
+	check(GameRules.validate(ab, m, speer) == "", "Ausbau: Speer mit Werkstatt")
+	GameRules.apply(ab, speer)
+	check(int(Equipment.owned(me)[Equipment.SPEER]) == Equipment.SPEER_USES, "Ausbau: Speer hat 10 Nutzungen")
+	var aufbau := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	aufbau.players[0]["inv"]["fasern"] = 9
+	aufbau.players[0]["inv"]["holz"] = 9
+	check(GameRules.validate(aufbau, m, Equipment.make_craft(aufbau, Equipment.FELLRUESTUNG)) == "Kampf ist in diesem Spielmodus aus",
+		"Ausbau: ohne Kampf keine Ausruestung")
+	var frei := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.FREI))
+	check(GameRules.validate(frei, m, Equipment.make_craft(frei, Equipment.FELLRUESTUNG)) == "Ausrüstung herstellen ist in diesem Spielmodus aus",
+		"Ausbau: ohne Bauen keine Ausruestung")
+	check(GameRules.normalize_move({"type": "craft", "player": 0.0, "round": 1.0, "gear": "speer"})["gear"] == "speer", "Ausbau: normalize_move behaelt gear")
+	var gear_menu := 0
+	for e in GameRules.actions_at(ab, m, null, 0, me["camp"]):
+		if e["action"] == "craft" and e["item"] == "gear":
+			gear_menu += 1
+	check(gear_menu == Equipment.ORDER.size(), "Ausbau: Ausruestung im Lager-Menue")
+	# Kampf: Speer schlaegt Axt (+2 statt +1), nur der Speer nutzt sich ab
+	me["werkzeug"] = {Crafting.AXT: 10}
+	me["pos"] = me["camp"]
+	check(kampf_do(ab, m) == "", "Ausbau: Angriff mit Speer")
+	var kr: Dictionary = ab.history[-1]["kampf"]
+	check(kr["waffe"] == Equipment.SPEER and int(kr["bonus"]) == Combat.attr_bonus(me["char"], "str") + 2, "Ausbau: Speer gibt +2")
+	check(int(me["ausruestung"][Equipment.SPEER]) == 9 and int(me["werkzeug"][Crafting.AXT]) == 10, "Ausbau: nur Speer verliert Nutzung")
+	# Fellruestung: Gegenschlag 1 schwaecher
+	var armored := false
+	for sd in range(1, 60):
+		var f := kampf_state(sd, Combat.GEIST, 99)
+		f.players[0]["ausruestung"] = {Equipment.FELLRUESTUNG: 1}
+		if kampf_do(f, m) == "" and f.history[-1]["kampf"]["gegen_treffer"]:
+			armored = int(f.history[-1]["kampf"]["gegen_schaden"]) == int(Combat.info(Combat.GEIST)["angriff"]) - 1 \
+				and f.players[0]["ausruestung"].has(Equipment.FELLRUESTUNG)
+			break
+	check(armored, "Ausbau: Fellruestung -1 Schaden, bleibt erhalten")
+	# JSON und alte Staende
+	var ab2 := GameState.from_json(ab.to_json())
+	check(ab2.players[0]["ausruestung"] == me["ausruestung"], "Ausbau: Ausruestung ueberlebt JSON")
+	var old := ab.to_dict()
+	old["players"][0].erase("ausruestung")
+	old.erase("dorf_vorrat")
+	var old_s := GameState.from_dict(JSON.parse_string(JSON.stringify(old)))
+	check(old_s.players[0]["ausruestung"] == {} and old_s.dorf_vorrat == {}, "Ausbau: alter Stand ohne neue Felder laedt")
+
+	# --- Koop-Wintervorraete
+	check(GameModes.settings_for(GameModes.KOOP_WINTER)["win"]["vorrat"] == 2, "Koop: 2 Doerfer muessen versorgt sein")
+	var k := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	k.villages = PROJ_OBJECTS.duplicate()
+	var kp: Dictionary = k.players[0]
+	kp["pos"] = GameRules.work_cells(k, m, "3,3,V")[0]
+	kp["inv"]["aeste"] = 20
+	kp["inv"]["laub"] = 20
+	kp["inv"]["holz"] = 5
+	var biber_need := DorfVorrat.winter_need("village_biber_0")
+	var dachs_need := DorfVorrat.winter_need("village_dachs_0")
+	check(biber_need == {"aeste": 4 * DorfVorrat.WINTER_FACTOR}, "Koop: Biber ohne Winterbeduerfnis -> fruehestes Beduerfnis")
+	check(dachs_need == {"laub": 3 * DorfVorrat.WINTER_FACTOR}, "Koop: Dachs-Winterbeduerfnis")
+	check(GameRules.validate(k, m, DorfVorrat.make_store(k, "3,3,V", "holz", 1)).begins_with("Das Dorf braucht für den Winter kein"), "Koop: nur Benoetigtes einlagern")
+	check(GameRules.validate(k, m, DorfVorrat.make_store(k, "3,3,V", "aeste", 99)) != "", "Koop: nicht mehr als man hat")
+	check(GameRules.validate(k, m, DorfVorrat.make_store(k, "0,3,V", "laub", 1)) == "Geh näher ans Dorf heran", "Koop: nur am Dorf")
+	var need_a: int = biber_need["aeste"]
+	check(GameRules.validate(k, m, DorfVorrat.make_store(k, "3,3,V", "aeste", need_a + 1)).begins_with("Das Dorf braucht nur noch"), "Koop: nicht mehr als noetig")
+	var vmenu := false
+	for e in GameRules.actions_at(k, m, vobj, 0, Vector2i(3, 3)):
+		if e["action"] == "vorrat" and e["enabled"] and e["item"] == "aeste":
+			vmenu = true
+	check(vmenu, "Koop: Einlagern im Dorf-Menue")
+	GameRules.apply(k, JSON.parse_string(JSON.stringify(DorfVorrat.make_store(k, "3,3,V", "aeste", need_a))))
+	check(kp["inv"]["aeste"] == 20 - need_a and DorfVorrat.covered(k, "3,3,V") and DorfVorrat.covered_count(k) == 1, "Koop: Biber versorgt")
+	var target: int = k.settings["win"]["target"]
+	var qs := []
+	for n in target:
+		qs.append("q%d" % n)
+	kp["quests"] = qs
+	check(not GameRules.check_winner(k)["over"], "Koop: genug Auftraege, aber erst 1 von 2 Doerfern -> noch nicht gewonnen")
+	var k2 := GameState.from_json(k.to_json())
+	check(k2.dorf_vorrat == k.dorf_vorrat and k2.dorf_vorrat["3,3,V"]["aeste"] is int, "Koop: Vorraete ueberleben JSON")
+	kp["pos"] = GameRules.work_cells(k, m, "0,3,V")[0]
+	GameRules.apply(k, DorfVorrat.make_store(k, "0,3,V", "laub", int(dachs_need["laub"])))
+	var kw := GameRules.check_winner(k)
+	check(kw["over"] and kw["team"] and not kw["lost"], "Koop: Auftraege + 2 Doerfer versorgt -> alle gewinnen")
+	# Weniger Doerfer als 2: alle muessen versorgt sein
+	var k1 := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	k1.villages = {"3,3,V": "village_biber_0"}
+	k1.players[0]["quests"] = qs.duplicate()
+	check(DorfVorrat.required(k1) == 1 and not GameRules.check_winner(k1)["over"], "Koop: 1 Dorf -> dieses muss versorgt sein")
+	k1.dorf_vorrat = {"3,3,V": biber_need.duplicate()}
+	check(GameRules.check_winner(k1)["over"], "Koop: einziges Dorf versorgt -> gewonnen")
+	k1.dorf_vorrat = {}
+	k1.round_number = GameModes.first_winter_end(2) + 1
+	var kl := GameRules.check_winner(k1)
+	check(kl["over"] and kl["lost"], "Koop: Winterende ohne Vorrat -> alle verlieren")
+	# Alte Koop-Staende ohne "vorrat": nur Auftraege zaehlen
+	var ko := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	ko.settings["win"].erase("vorrat")
+	ko.villages = PROJ_OBJECTS.duplicate()
+	ko.players[0]["quests"] = qs.duplicate()
+	check(GameRules.check_winner(ko)["over"], "Koop: alter Stand ohne Vorrats-Ziel unveraendert")
+	var na := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	na.villages = PROJ_OBJECTS.duplicate()
+	na.players[0]["pos"] = GameRules.work_cells(na, m, "3,3,V")[0]
+	na.players[0]["inv"]["aeste"] = 5
+	check(GameRules.validate(na, m, DorfVorrat.make_store(na, "3,3,V", "aeste", 1)) == "Dorf-Vorräte gibt es nur im Koop-Modus", "Koop: Vorrat nur im Koop")
+
+	# --- KI
+	var ka := kampf_state(1, Combat.WOLF, 6)
+	var ai := SimpleAI.next_moves(ka, m, small_objects())
+	check(ai.size() == 1 and ai[0]["type"] == Combat.TYPE_ATTACK, "KI: greift angrenzenden Gegner an (LP hoch)")
+	check(SimpleAI.next_moves(ka.duplicate_state(), m, small_objects()) == ai, "KI: deterministisch")
+	var kb := kampf_state(1, Combat.WOLF, 6)
+	kb.players[0]["lp"] = 2 * int(Combat.info(Combat.WOLF)["angriff"])
+	var ai_b := SimpleAI.next_moves(kb, m, small_objects())
+	check(ai_b.is_empty() or ai_b[0]["type"] != Combat.TYPE_ATTACK, "KI: greift mit niedrigen LP nicht an")
+	var kc := kampf_state(1, Combat.WOLF, 6)
+	kc.explored["p1"].erase("1,0")
+	var ai_c := SimpleAI.next_moves(kc, m, small_objects())
+	check(ai_c.is_empty() or ai_c[0]["type"] != Combat.TYPE_ATTACK, "KI: greift Unerkundetes nicht an")
+	var kd := kampf_state(1, Combat.WOLF, 6, GameModes.AUFBAU)
+	var ai_d := SimpleAI.next_moves(kd, m, small_objects())
+	check(ai_d.is_empty() or ai_d[0]["type"] != Combat.TYPE_ATTACK, "KI: ohne Kampf-Modus kein Angriff")
+	# Verfolger meiden bei niedrigen LP
+	var ke := kampf_state(1, Combat.WOLF, 6)
+	ke.gegner["g1"]["cell"] = Vector2i(2, 0)
+	ke.players[0]["lp"] = 3
+	var danger := SimpleAI.danger_cells(ke)
+	check(danger.has(Vector2i(1, 0)) and danger.has(Vector2i(2, 0)), "KI: Felder neben Verfolger sind gefaehrlich")
+	var safe := true
+	for step in 6:
+		var mvs := SimpleAI.next_moves(ke, m, small_objects())
+		if mvs.is_empty():
+			break
+		for mv in mvs:
+			check(GameRules.validate(ke, m, mv, small_objects()) == "", "KI (LP niedrig): Zug gueltig")
+			if mv["type"] == GameRules.TYPE_MOVE and danger.has(GameRules.path_cells(mv)[-1]):
+				safe = false
+			GameRules.apply(ke, mv)
+	check(safe, "KI: geht mit niedrigen LP nicht neben Verfolger")
+	# Bauen im Lager in fester Reihenfolge
+	var kf := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	kf.players[0]["inv"]["holz"] = 9
+	kf.players[0]["inv"]["stein"] = 9
+	kf.players[0]["actions_left"] = 5
+	var built := []
+	for step in 4:
+		var mvs := SimpleAI.next_moves(kf, m, WorldObjects.from_dict({}))
+		if mvs.is_empty() or mvs[0]["type"] != GameRules.TYPE_BUILD and mvs[0]["type"] != GameRules.TYPE_CRAFT:
+			break
+		check(GameRules.validate(kf, m, mvs[0]) == "", "KI: Bauzug gueltig")
+		built.append(str(mvs[0].get("building", mvs[0].get("tool", ""))))
+		GameRules.apply(kf, mvs[0])
+	check(built.slice(0, 2) == [Buildings.LAGERHAUS, Buildings.WERKSTATT], "KI: baut Lagerhaus, dann Werkstatt (%s)" % [built])
+	# Dorfprojekt: am Dorf mit Material beitragen
+	var kg := proj_state(1, m)
+	var ai_g := SimpleAI.next_moves(kg, m, vobj)
+	check(ai_g.size() == 1 and ai_g[0]["type"] == GameRules.TYPE_PROJECT and GameRules.validate(kg, m, ai_g[0], vobj) == "",
+		"KI: traegt am Dorf zum Projekt bei")
+	# Koop: KI lagert ein
+	var kh := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.KOOP_WINTER, {}, 2))
+	kh.villages = PROJ_OBJECTS.duplicate()
+	kh.players[0]["pos"] = GameRules.work_cells(kh, m, "3,3,V")[0]
+	kh.players[0]["inv"]["aeste"] = 3
+	kh.players[0]["actions_left"] = 0
+	var ai_h := SimpleAI.next_moves(kh, m, vobj)
+	check(ai_h.size() == 1 and ai_h[0]["type"] == GameRules.TYPE_VORRAT and int(ai_h[0]["amount"]) == 3, "KI: lagert im Koop ein")

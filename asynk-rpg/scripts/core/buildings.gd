@@ -5,12 +5,23 @@ extends RefCounted
 ## Aktion, nur am eigenen Lager. Gebaeude wirken ab der naechsten Runde:
 ## Lagerhaus erhoeht die Tragegrenze, Sammelstation liefert jede Runde Ertrag.
 ##
+## Handelsplatz: Handel mit Doerfern gibt doppelte Beziehungspunkte.
+## Bibliothek: +50 % Erfahrung (aufgerundet, Specs.add_xp).
+## Sternwarte: Sichtweite +1 und Wetter der naechsten Runde (forecast_weather).
+##
 ## Spielstand: player["bau"] = Array der Gebaeude-IDs (fehlt im alten Stand = leer).
 
 const LAGERHAUS := "lagerhaus"
 const SAMMELSTATION := "sammelstation"
 const WERKSTATT := "werkstatt"
-const ORDER := [LAGERHAUS, SAMMELSTATION, WERKSTATT]
+const HANDELSPLATZ := "handelsplatz"
+const BIBLIOTHEK := "bibliothek"
+const STERNWARTE := "sternwarte"
+const ORDER := [LAGERHAUS, SAMMELSTATION, WERKSTATT, HANDELSPLATZ, BIBLIOTHEK, STERNWARTE]
+## Wirkung der neuen Gebaeude.
+const TRADE_FACTOR := 2
+const XP_FACTOR := 1.5
+const SIGHT_BONUS := 1
 
 ## carry: zusaetzliche Tragegrenze je Rohstoff. produces: Ertrag je Runde.
 const DATA := {
@@ -20,6 +31,12 @@ const DATA := {
 		"cost": {"holz": 3, "aeste": 2}, "carry": 0, "produces": {"kraeuter": 1, "obst": 1}},
 	WERKSTATT: {"name": "Werkstatt", "beschreibung": "Hier stellst du Werkzeuge her.",
 		"cost": {"holz": 5, "stein": 2}, "carry": 0, "produces": {}},
+	HANDELSPLATZ: {"name": "Handelsplatz", "beschreibung": "Handel mit Dörfern bringt doppelte Beziehungspunkte.",
+		"cost": {"holz": 6, "stein": 3, "fasern": 2}, "carry": 0, "produces": {}},
+	BIBLIOTHEK: {"name": "Bibliothek", "beschreibung": "+50 % Erfahrung.",
+		"cost": {"holz": 6, "stein": 4, "kraeuter": 2}, "carry": 0, "produces": {}},
+	STERNWARTE: {"name": "Sternwarte", "beschreibung": "+1 Sichtweite, du siehst das Wetter der nächsten Runde.",
+		"cost": {"holz": 5, "stein": 5, "erz": 1}, "carry": 0, "produces": {}},
 }
 
 
@@ -66,6 +83,33 @@ static func validate(state: GameState, move: Dictionary, player: int) -> String:
 
 static func owned(me: Dictionary) -> Array:
 	return me.get("bau", [])
+
+
+static func has(me: Dictionary, id: String) -> bool:
+	return owned(me).has(id)
+
+
+## Beziehungspunkte fuer einen Handel mit einem Dorf (Handelsplatz verdoppelt).
+static func trade_points(me: Dictionary) -> int:
+	return Diplomacy.TRADE_POINTS * (TRADE_FACTOR if has(me, HANDELSPLATZ) else 1)
+
+
+## Erfahrung mit Bibliothek: +50 %, aufgerundet.
+static func xp_amount(me: Dictionary, amount: int) -> int:
+	return ceili(amount * XP_FACTOR) if has(me, BIBLIOTHEK) else amount
+
+
+## Zusaetzliche Sichtweite (Sternwarte).
+static func sight_bonus(me: Dictionary) -> int:
+	return SIGHT_BONUS if has(me, STERNWARTE) else 0
+
+
+## Wetter der naechsten Runde (Sternwarte), sonst "" (auch ohne Jahreszeiten).
+## Fuer die Anzeige: Weather.NAMES[forecast_weather(...)].
+static func forecast_weather(state: GameState, player: int) -> String:
+	if player < 0 or player >= state.players.size() or not has(state.players[player], STERNWARTE):
+		return ""
+	return state.weather_in(state.round_number + 1)
 
 
 static func apply_build(state: GameState, m: Dictionary) -> void:

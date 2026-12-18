@@ -18,7 +18,9 @@ extends RefCounted
 ##   points – nach win.rounds Runden gewinnt, wer die meisten Punkte hat
 ##            (POINTS_PER_QUEST je Auftrag + 1 je getragenem Rohstoff)
 ##   coop   – alle gemeinsam: bis Ende des ersten Winters zusammen win.target
-##            Auftraege erledigen, sonst verlieren alle (Dorf-Vorraete: Phase 2)
+##            Ruf (Auftraege) UND den Winterbedarf von win.vorrat Doerfern decken
+##            (hoechstens alle Doerfer der Karte; Vorraete siehe DorfVorrat), sonst
+##            verlieren alle. Ohne "vorrat" (alte Staende) zaehlen nur die Auftraege.
 ##   gegner – (Abenteuer) sind alle Gegner besiegt, ist das Spiel vorbei:
 ##            Platzierung nach besiegten Gegnern (player["siege"]), gleiche Zahl =
 ##            gleicher Platz; mehrere auf Platz 1 gewinnen gemeinsam.
@@ -43,11 +45,11 @@ const MODES := {
 	RENNEN: {"name": "Punkte-Rennen", "beschreibung": "Friedlich: Nach dem Rundenlimit gewinnt, wer die meisten Punkte hat (Aufträge, Rohstoffe).",
 		"features": {"combat": false, "building": false, "seasons": true},
 		"win": {"type": "points"}, "defaults": {"round_limit": 20}},
-	KOOP_WINTER: {"name": "Kooperativ: Winter", "beschreibung": "Alle zusammen: Erledigt gemeinsam genug Aufträge, bevor der erste Winter endet.",
+	KOOP_WINTER: {"name": "Kooperativ: Winter", "beschreibung": "Alle zusammen: Erledigt gemeinsam 10 Aufträge und füllt die Wintervorräte von 2 Dörfern (gibt es weniger Dörfer: allen), bevor der erste Winter endet.",
 		"features": {"combat": false, "building": false, "seasons": true},
-		"win": {"type": "coop", "target": 6}, "defaults": {"round_limit": 0}},
+		"win": {"type": "coop", "target": 10, "vorrat": 2}, "defaults": {"round_limit": 0}},
 	ABENTEUER: {"name": "Abenteuer", "beschreibung": "Mit Kampf: Besiegt die Schattenwesen. Ist das letzte besiegt, gewinnt, wer die meisten besiegt hat.",
-		"features": {"combat": true, "building": false, "seasons": true},
+		"features": {"combat": true, "building": true, "seasons": true},
 		"win": {"type": "gegner"}, "defaults": {"round_limit": 0}},
 }
 const ORDER := [FREI, AUFBAU, RENNEN, KOOP_WINTER, ABENTEUER]
@@ -109,7 +111,7 @@ static func _normalize(settings: Dictionary) -> Dictionary:
 		s["season_length"] = int(s["season_length"])
 	var win = s.get("win")
 	if win is Dictionary:
-		for key in ["rounds", "target"]:
+		for key in ["rounds", "target", "vorrat"]:
 			if win.has(key):
 				win[key] = int(win[key])
 	var features = s.get("features")

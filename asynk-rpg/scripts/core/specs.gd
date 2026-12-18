@@ -46,10 +46,11 @@ static func pair_value(c: Dictionary, pair: String) -> int:
 	return Attributes.value(c, parts[0]) + Attributes.value(c, parts[1])
 
 
-## Erfahrung gutschreiben.
+## Erfahrung gutschreiben (Bibliothek: +50 %, aufgerundet).
 static func add_xp(p: Dictionary, pair: String, amount: int) -> void:
 	if amount <= 0 or xp_cost(pair) <= 0:
 		return
+	amount = Buildings.xp_amount(p, amount)
 	if not p.has("xp"):
 		p["xp"] = {}
 	p["xp"][pair] = int(p["xp"].get(pair, 0)) + amount

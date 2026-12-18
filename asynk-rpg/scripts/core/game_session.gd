@@ -282,7 +282,16 @@ func request_craft(id: String, field := "tool") -> bool:
 		return false
 	if field == "vehicle":
 		return _request([Vehicles.make_craft(state, id)])
+	if field == "gear":
+		return _request([Equipment.make_craft(state, id)])
 	return _request([Crafting.make_craft(state, id)])
+
+
+## Koop: Rohstoffe in den Wintervorrat eines Dorfs geben.
+func request_vorrat(village_id: String, item: String, amount: int) -> bool:
+	if not _may_act():
+		return false
+	return _request([DorfVorrat.make_store(state, village_id, item, amount)])
 
 
 ## Rohstoffe in ein Dorf-Bauprojekt geben.

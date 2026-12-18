@@ -17,6 +17,14 @@ Auf `feature/startmenue` umgesetzt (Tests: `test_rules` 715 Checks, 0 Fehler; Ho
 - `d579243` Karten-Rückmeldung: Gegner-Marker, LP, erreichbare Felder, Toasts, Zugwechsel-Banner/Kamera, Schwebetext
 - `9ec203f` Brücke: Fluss bis 2 Felder um fertige Brücke kostet 1 Schritt
 
+Ausbau (Regel-Ebene, noch nicht committet; `test_rules` 854 Checks, 0 Fehler):
+- Gebäude Handelsplatz (Dorf-Handel doppelte Beziehungspunkte), Bibliothek (+50 % Erfahrung), Sternwarte (+1 Sicht, `Buildings.forecast_weather` = Wetter nächste Runde)
+- Ausrüstung `Equipment` (Zug `craft` mit Feld `gear`, braucht Kampf + Bauen): Speer (Werkstatt, 10 Kämpfe, +2 statt Axt +1), Fellrüstung (dauerhaft, Gegenschlag −1)
+- Abenteuer hat jetzt Bauen an (sonst wäre Ausrüstung nie erreichbar); Gegner nur auf Feldern, die man vom Lager aus erreicht
+- Koop-Winter: Zug `vorrat` (`DorfVorrat`), Sieg = 10 Aufträge UND Wintervorrat von 2 Dörfern (bzw. allen, wenn weniger); Winterbedarf = Winter-Bedürfnis der Art (sonst frühestes) × 3. Alte Koop-Stände ohne `win.vorrat`: wie bisher
+- KI: greift an (LP > 2× Angriff), baut im Lager, liefert Aufträge/Vorrat/Projekte, meidet Verfolger bei niedrigen LP, erkundet in Modi mit Ziel
+- `tests/sim_balance.gd`: 6 Seeds × 3 Modi, ~95 s. Aufbau Ø 45 Runden, Abenteuer Ø 36 (alle enden), Koop 4/6 gewonnen
+
 Damit erledigt: Phase 2.1 (Traglimit-Regeln), 2.2 (Bauprojekte), 2.5 (Kampf, Grundstufe), 4.3/4.4 (erreichbare Felder, Schwebetext, Toasts; Schwebetext nur PC).
 
 Offen:
@@ -26,7 +34,6 @@ Offen:
 - Ruf-Verteilung Bauprojekte (2 je Beteiligtem) ist eine Annahme, Nutzer soll bestätigen
 - Schwebetext nur am PC; Handy-Bedienung für Hover fehlt
 - Keine Brückengrafik, keine Anzeige, warum ein Fluss nur 1 kostet
-- KI kennt Kampf, Bauen und Werkzeuge noch nicht
 - Tests für die neuen Anzeigen (Gegner, Toasts, Banner) fehlen
 - Hinweis „N resources still in use at exit“ bei Szenen-Tests, Ursache nicht geprüft
 - Balancing (Werte Gegner, Kosten, Ertrag) nach Spieltests

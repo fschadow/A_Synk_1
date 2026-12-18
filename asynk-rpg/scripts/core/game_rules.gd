@@ -60,7 +60,8 @@ const TYPE_INVESTIGATE := "investigate"
 const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
 const TYPE_BUILD := "build"  # Gebaeude im eigenen Lager (Feature "building")
-const TYPE_CRAFT := "craft"  # Werkzeug ("tool") oder Fahrzeug ("vehicle") in der Werkstatt (Feature "building")
+const TYPE_CRAFT := "craft"  # Werkzeug ("tool"), Fahrzeug ("vehicle") oder Ausruestung ("gear", auch Feature "combat") (Feature "building")
+const TYPE_VORRAT := "vorrat"  # Rohstoffe in den Wintervorrat eines Dorfs (nur Koop, siehe DorfVorrat)
 const TYPE_PROJECT := "project"  # Rohstoffe in ein Dorf-Bauprojekt geben (Feature "building", siehe Projects)
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
@@ -514,7 +515,11 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 	if move.get("type") == TYPE_CRAFT and not has_feature(state, "building"):
 		if move.has("vehicle"):
 			return "Fahrzeuge bauen ist in diesem Spielmodus aus"
+		if move.has("gear"):
+			return "Ausrüstung herstellen ist in diesem Spielmodus aus"
 		return "Werkzeuge herstellen ist in diesem Spielmodus aus"
+	if move.get("type") == TYPE_CRAFT and move.has("gear") and not has_feature(state, "combat"):
+		return "Kampf ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
 	var player := int(move.get("player", -1))
@@ -573,9 +578,13 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 		TYPE_CRAFT:
 			if move.has("vehicle"):
 				return Vehicles.validate(state, move, player)
+			if move.has("gear"):
+				return Equipment.validate(state, move, player)
 			return Crafting.validate(state, move, player)
 		TYPE_PROJECT:
 			return Projects.validate(state, map, move, objects, player)
+		TYPE_VORRAT:
+			return DorfVorrat.validate(state, map, move, player)
 		TYPE_CHOOSE_PATH:
 			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
 		TYPE_QUEST:
@@ -854,10 +863,14 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 		TYPE_CRAFT:
 			if m.has("vehicle"):
 				Vehicles.apply_craft(state, m)
+			elif m.has("gear"):
+				Equipment.apply_craft(state, m)
 			else:
 				Crafting.apply_craft(state, m)
 		TYPE_PROJECT:
 			Projects.apply_contribute(state, m)
+		TYPE_VORRAT:
+			DorfVorrat.apply_store(state, m)
 		TYPE_TRAIN:
 			var me := state.players[m["player"]]
 			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
@@ -998,7 +1011,7 @@ static func _apply_tribe(state: GameState, m: Dictionary) -> void:
 				me["inv"][item] -= int(t["give"][item])
 			for item in t["get"]:
 				me["inv"][item] = mini(me["inv"][item] + int(t["get"][item]), state.carry_limit(i))
-			Diplomacy.add_relation(state, i, target, kind, Diplomacy.TRADE_POINTS)
+			Diplomacy.add_relation(state, i, target, kind, Buildings.trade_points(me))  # Handelsplatz: doppelt
 			Specs.add_xp(me, "cha+wil", 1)
 		TYPE_PICKUP:
 			var stock := Diplomacy.pending_stock(state, i, target, kind)
@@ -1188,14 +1201,23 @@ static func check_winner(state: GameState) -> Dictionary:
 			for p in state.players:
 				total += GameModes.ruf(p)
 			var end := GameModes.first_winter_end(int(state.settings.get("season_length", 0)))
-			if total >= target:
+			# Wintervorraete (DorfVorrat): so viele Doerfer muessen gedeckt sein (0 = alte Staende).
+			var need_v := DorfVorrat.required(state)
+			var have_v := DorfVorrat.covered_count(state)
+			if total >= target and have_v >= need_v:
 				res["over"] = true
 				res["team"] = true
-				res["reason"] = "Gemeinsam %d Aufträge erledigt – alle gewinnen!" % target
+				if need_v > 0:
+					res["reason"] = "Gemeinsam %d Aufträge erledigt und %d Dörfer versorgt – alle gewinnen!" % [target, need_v]
+				else:
+					res["reason"] = "Gemeinsam %d Aufträge erledigt – alle gewinnen!" % target
 			elif (end > 0 and state.round_number > end) or limit_reached:
 				res["over"] = true
 				res["lost"] = true
-				res["reason"] = "Der Winter ist vorbei – nur %d von %d Aufträgen geschafft." % [total, target]
+				if need_v > 0:
+					res["reason"] = "Der Winter ist vorbei – %d von %d Aufträgen, %d von %d Dörfern versorgt." % [mini(total, target), target, have_v, need_v]
+				else:
+					res["reason"] = "Der Winter ist vorbei – nur %d von %d Aufträgen geschafft." % [total, target]
 		"gegner":
 			# Vorbei, wenn alle Gegner besiegt sind (mindestens einer muss besiegt
 			# worden sein, sonst endet eine Partie ohne Gegner sofort) oder beim
@@ -1405,6 +1427,36 @@ static func _project_entries(state: GameState, map: HexMap, objects: WorldObject
 	return out
 
 
+## Menue-Eintrag "Fuer den Winter einlagern" (nur Koop, {} sonst): erster fehlender
+## Rohstoff, den der Spieler hat, in der Menge, die passt. Eintrag:
+## {"id": "vorrat", "action": "vorrat", "item", "target": Dorf-ID, "amount", ...}
+static func _vorrat_entry(state: GameState, map: HexMap, player: int, my_turn: bool, not_turn: String, village: String) -> Dictionary:
+	if not DorfVorrat.is_on(state) or not state.villages.has(village):
+		return {}
+	var rest := DorfVorrat.missing(state, village)
+	var me := state.players[player]
+	var item := ""
+	var amount := 1
+	for it in rest:
+		if item == "":
+			item = it
+		if int(me["inv"].get(it, 0)) > 0:
+			item = it
+			amount = mini(int(me["inv"][it]), int(rest[it]))
+			break
+	var e := {"id": "vorrat", "action": "vorrat", "item": item, "target": village, "amount": amount,
+		"text": "Für den Winter einlagern", "enabled": false, "reason": ""}
+	if rest.is_empty():
+		e["reason"] = "Der Wintervorrat ist voll"
+	elif not my_turn:
+		e["reason"] = not_turn
+	else:
+		e["text"] = "Für den Winter einlagern (%s)" % Villages.items_text({item: amount})
+		e["reason"] = validate(state, map, DorfVorrat.make_store(state, village, item, amount))
+		e["enabled"] = e["reason"] == ""
+	return e
+
+
 ## Alle Aktionen auf einem Feld fuer das Kontextmenue (Auswahl-Modus), auch
 ## die gerade nicht moeglichen mit Grund. Jeder Eintrag:
 ##   {"id": String, "text": String, "enabled": bool, "reason": String,
@@ -1452,6 +1504,11 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			for id in Vehicles.ORDER:
 				out.append(_craft_entry(state, player, my_turn, not_turn, "vehicle", id,
 					"Fahrzeug: %s (%s)" % [Vehicles.info(id)["name"], Vehicles.cost_text(id)], Vehicles.make_craft(state, id)))
+		# Ausruestung (nur mit Kampf): Speer braucht die Werkstatt (Grund im Eintrag).
+		if has_feature(state, "combat"):
+			for id in Equipment.ORDER:
+				out.append(_craft_entry(state, player, my_turn, not_turn, "gear", id,
+					"Ausrüstung: %s (%s)" % [Equipment.info(id)["name"], Equipment.cost_text(id)], Equipment.make_craft(state, id)))
 	# Angriff auf einen erkundeten Gegner auf diesem Feld (nur mit Feature "combat").
 	if has_feature(state, "combat"):
 		var foe := Combat.enemy_at(state, cell)
@@ -1493,6 +1550,9 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 				"text": "Dorf besuchen (%s)" % Villages.animal(kind).get("village", "Dorf"), "enabled": true, "reason": ""}
 			out.append(v)
 			out.append_array(_project_entries(state, map, objects, player, my_turn, not_turn, id, kind))
+			var vorrat := _vorrat_entry(state, map, player, my_turn, not_turn, id)
+			if not vorrat.is_empty():
+				out.append(vorrat)
 			continue
 		for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_FELL, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
 			if not ResourceConfig.action_fits(action, kind):
@@ -1591,7 +1651,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool", "vehicle", "village", "project"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool", "vehicle", "gear", "village", "project"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):
