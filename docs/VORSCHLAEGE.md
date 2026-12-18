@@ -5,6 +5,18 @@ Stand: 2026-11-29. Zu jedem Punkt: Idee, konkreter Vorschlag, offene Entscheidun
 
 ---
 
+## Offene Entscheidungen (Stand 2026-12-18)
+
+Bitte beantworten (Vorschlag ★):
+- **Siegbedingung Abenteuer** (aktuell „none“): z. B. alle Schattenwesen besiegt ★, oder Ruine erreicht, oder Rundenlimit.
+- **Blockieren Gegner Felder?** Ja (nicht betretbar, solange sie leben) ★ oder nur Kampf bei Berührung.
+- **Mehrere Brücken je Dorf?** Eine je Dorf ★ oder beliebig viele.
+- **Ruf bei Bauprojekten:** 2 je Beteiligtem, verteilt – nur Annahme; bestätigen oder ändern.
+- **Handy-Bedienung für Hover/Schwebetext:** Tipp-Info ★ oder Langdruck.
+- **Balancing** (Gegnerwerte, Kosten, Ertrag): nach Spieltests; vorher nichts ändern.
+
+---
+
 ## 1. Fortschritt und Spezialisierungen
 
 **Idee:** Der Charakter wächst durch das, was er tut – ohne starre Klassen.

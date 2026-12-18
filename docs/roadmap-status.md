@@ -3,6 +3,34 @@
 Automatischer Lauf vom 2026-11-29 auf Branch `feature/startmenue` (nichts gepusht, kein PR).
 Plan: [roadmap.md](roadmap-plan.md). Reihenfolge wie in „Vorschlag Start“.
 
+## Stand 2026-12-18
+
+Auf `feature/startmenue` umgesetzt (Tests: `test_rules` 715 Checks, 0 Fehler; Hotseat, Menü, UI-Fit OK):
+
+- `8a98685` Traglimit: Fund/Handel/Abholen blockiert; Inventar gelb ab 70 %, rot voll
+- `70be2d1` Bauen im Lager: Lagerhaus (+4 Tragen), Sammelstation (Ertrag je Runde)
+- `8456d9e` Werkstatt + Werkzeuge Axt, Spitzhacke, Angel, Sichel (10 Nutzungen, +1 Ertrag)
+- `5d8de11` Fahrzeuge: Bollerwagen (+3 Tragen), Schlitten (Schnee/Eis billiger), Boot (Seen/seichtes Meer 2 Schritte)
+- `7cbad41` Dorf-Bauprojekte Brücke (Biber) und Steinweg (Dachs), Ruf je Spielerzahl (2 je Beteiligtem, verteilt)
+- `ea3bba6` Kampf auf der Karte: Schattenwesen, Angriff mit Gegenschlag, LP, Beute, Niederlage zurück ins Lager
+- `bd60364` Menüs: Werkzeuge, Fahrzeuge, Dorfprojekte, Angriff; Ereignis-Log
+- `d579243` Karten-Rückmeldung: Gegner-Marker, LP, erreichbare Felder, Toasts, Zugwechsel-Banner/Kamera, Schwebetext
+- `9ec203f` Brücke: Fluss bis 2 Felder um fertige Brücke kostet 1 Schritt
+
+Damit erledigt: Phase 2.1 (Traglimit-Regeln), 2.2 (Bauprojekte), 2.5 (Kampf, Grundstufe), 4.3/4.4 (erreichbare Felder, Schwebetext, Toasts; Schwebetext nur PC).
+
+Offen:
+- Siegbedingung Abenteuer (aktuell „none“): Entscheidung des Nutzers nötig
+- Blockieren Gegner Felder? (noch nicht entschieden)
+- Mehrere Brücken je Dorf? (Entscheidung nötig)
+- Ruf-Verteilung Bauprojekte (2 je Beteiligtem) ist eine Annahme, Nutzer soll bestätigen
+- Schwebetext nur am PC; Handy-Bedienung für Hover fehlt
+- Keine Brückengrafik, keine Anzeige, warum ein Fluss nur 1 kostet
+- KI kennt Kampf, Bauen und Werkzeuge noch nicht
+- Tests für die neuen Anzeigen (Gegner, Toasts, Banner) fehlen
+- Hinweis „N resources still in use at exit“ bei Szenen-Tests, Ursache nicht geprüft
+- Balancing (Werte Gegner, Kosten, Ertrag) nach Spieltests
+
 ## Übersicht
 
 | Abschnitt | Status | Commit |
@@ -16,7 +44,9 @@ Plan: [roadmap.md](roadmap-plan.md). Reihenfolge wie in „Vorschlag Start“.
 | Phase 1 – Spielmodi + Kampf-Gate | fertig (Kampf selbst ist Phase 2) | `746a613` |
 | 4.1 – Aufräumen | fertig (zwei Tilesets offen, siehe Fragen) | `a8f014f` |
 | 4.2 – Theme | teilweise (Theme da, freie Schrift fehlt) | `fc78ff5` |
-| Phase 2, 3, 4.3–4.6 | offen | – |
+| Phase 2.1, 2.2, 2.5 (Grundstufe), 4.3/4.4 | fertig (Stand 2026-12-18, siehe oben) | `8a98685`…`9ec203f` |
+| Phase 3 (Drive) | umgesetzt 2026-12-04, Test mit echtem Google offen | – |
+| Phase 2 Rest, 4.5/4.6 | offen | – |
 
 ## Testergebnisse (letzter Lauf, alles grün)
 
@@ -117,10 +147,7 @@ Kampf, Jahreszeiten, Nebel und das Rundenlimit. Alte Spielstände laden als „F
 ## Wie es weitergeht
 
 1. Manuelle Prüfung oben, vor allem Browser und Handy.
-2. **Phase 2.1:** kleine Regelfehler (Auftrag abgeben kostet 1 Schritt, Warnung bei Belohnung über dem Traglimit, Nachwachsen behält den Teilfortschritt).
-3. **Phase 2.2:** Bauprojekte (Feature `building`, Zug `contribute`, ins Gate eintragen) – damit wird der Aufbau-Modus richtig.
-4. **Phase 2.5:** Kampf-Modul ausbauen (`Combat.validate`/`apply`, Gegner nur mit Feature, deterministische Würfel).
-5. **Phase 4.3/4.4:** erreichbare Felder einfärben, schwebender Text, Toasts (ohne neue Assets machbar).
+2. ~~Phase 2.1, 2.2, 2.5, 4.3/4.4~~ erledigt am 2026-12-18 (siehe „Stand 2026-12-18“); offene Punkte dort.
 6. **Phase 3** (Drive): umgesetzt 2026-12-04 (siehe `docs/drive.md`), Test mit echtem Google-Konto offen.
 
 ## Zusammenführung mit G:\Claud\Asynk (2026-11-29)

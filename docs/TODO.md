@@ -57,3 +57,16 @@ Animation/Optik:
 9. [x] **Gleichzeitige Bewegungen** – nur innerhalb eines Teams: Team zieht gemeinsam,
    Runde des Teams endet, wenn alle „Zug beenden“ gedrückt haben (oder Zeit abläuft).
    Spieler ohne Team ziehen weiter nacheinander.
+
+## Offen (Stand 2026-12-18)
+
+- [ ] Siegbedingung Abenteuer festlegen (Entscheidung Nutzer, siehe VORSCHLAEGE.md)
+- [ ] Gegner blockieren Felder? (Entscheidung)
+- [ ] Mehrere Brücken je Dorf? (Entscheidung)
+- [ ] Ruf-Verteilung Bauprojekte (2 je Beteiligtem) vom Nutzer bestätigen lassen
+- [ ] Handy-Bedienung für Hover/Schwebetext (bisher nur PC)
+- [ ] Brückengrafik und Anzeige, warum ein Fluss nur 1 Schritt kostet
+- [ ] KI: Kampf, Bauen und Werkzeuge beibringen
+- [ ] Tests für neue Anzeigen (Gegner, Toasts, Banner)
+- [ ] Ursache von „N resources still in use at exit“ bei Szenen-Tests prüfen
+- [ ] Balancing (Gegnerwerte, Kosten, Ertrag) nach Spieltests
