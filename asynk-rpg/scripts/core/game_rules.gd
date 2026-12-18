@@ -279,6 +279,10 @@ static func _validate_investigate(state: GameState, move: Dictionary, objects: W
 	var me := state.players[i]
 	if me["pos"] != WorldObjects.id_cell(id):
 		return "Geh zuerst hin"
+	var found := Sites.find(state, id, kind)
+	for item in found.get("items", {}):
+		if int(me["inv"].get(item, 0)) + int(found["items"][item]) > state.carry_limit(i):
+			return "Dafür ist dein Inventar zu voll (%s)" % ResourceConfig.ITEM_NAMES.get(item, item)
 	if me["actions_left"] < Sites.step_cost(state, i):
 		return "Untersuchen braucht %d Aktionen" % Sites.step_cost(state, i)
 	return ""
@@ -630,11 +634,17 @@ static func _validate_tribe(state: GameState, map: HexMap, move: Dictionary, obj
 			for item in t["give"]:
 				if me["inv"].get(item, 0) < int(t["give"][item]):
 					return "Dir fehlt: %s" % Villages.items_text(t["give"])
+			for item in t["get"]:
+				if int(me["inv"].get(item, 0)) - int(t["give"].get(item, 0)) + int(t["get"][item]) > state.carry_limit(i):
+					return "Handel passt nicht ins Inventar (%s)" % ResourceConfig.ITEM_NAMES.get(item, item)
 		TYPE_PICKUP:
 			if rel < Diplomacy.ALLIED:
 				return "Vorräte gibt es nur bei Verbündeten"
 			if Diplomacy.pending_stock(state, i, target, kind).is_empty():
 				return "Noch nichts abzuholen"
+			for item in Diplomacy.pending_stock(state, i, target, kind):
+				if int(me["inv"].get(item, 0)) + int(Diplomacy.pending_stock(state, i, target, kind)[item]) > state.carry_limit(i):
+					return "Das passt nicht ins Inventar (%s)" % ResourceConfig.ITEM_NAMES.get(item, item)
 		TYPE_RECRUIT:
 			var warden := Specs.level(state, i, Specs.WARDEN)
 			if rel < (Diplomacy.FRIENDLY if warden >= 2 else Diplomacy.TRUSTED):

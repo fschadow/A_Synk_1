@@ -77,6 +77,8 @@ func _refresh(state: GameState) -> void:
 		var n: int = me["inv"][item]
 		var label: Label = _values[item]
 		label.text = "%d" % n if n < state.carry_limit(_shown_player(state)) else "%d (voll)" % n
+		var ratio := float(n) / maxf(1.0, float(state.carry_limit(shown)))
+		label.add_theme_color_override("font_color", Color("d94b3d") if ratio >= 1.0 else Color("c99522") if ratio >= 0.7 else MenuStyle.PARCHMENT_TEXT)
 
 
 ## Rohstoff kurz hervorheben (hat gerade zugenommen).
