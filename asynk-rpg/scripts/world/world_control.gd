@@ -325,8 +325,12 @@ func _toast_move(move: Dictionary, state: GameState) -> void:
 		GameRules.TYPE_CRAFT:
 			if move.has("vehicle"):
 				toast.push("Gebaut: %s" % Vehicles.info(str(move["vehicle"])).get("name", ""))
+			elif move.has("gear"):
+				toast.push("Hergestellt: %s" % Equipment.info(str(move["gear"])).get("name", ""))
 			else:
 				toast.push("Hergestellt: %s" % Crafting.info(str(move.get("tool", ""))).get("name", ""))
+		GameRules.TYPE_VORRAT:
+			toast.push("Eingelagert: %s" % Villages.items_text({str(move.get("item", "")): int(move.get("amount", 0))}))
 		Combat.TYPE_ATTACK:
 			var t := Combat.result_text(move)
 			if t != "":
@@ -466,6 +470,8 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 			Session.request_build(entry["target"])
 		"craft":
 			Session.request_craft(entry["target"], entry.get("item", "tool"))
+		"vorrat":
+			Session.request_vorrat(entry["target"], entry["item"], int(entry["amount"]))
 		"project":
 			Session.request_project(entry["target"], entry["item"], int(entry["amount"]), str(entry.get("project", "")))
 		Combat.TYPE_ATTACK:

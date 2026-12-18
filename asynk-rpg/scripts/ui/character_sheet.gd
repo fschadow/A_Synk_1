@@ -96,6 +96,7 @@ func _refresh() -> void:
 	t += "Sicht: %d Felder (PER+INT)%s\n" % [state.sight_range(i),
 		" – %s" % Weather.NAMES[weather] if Weather.sight_mod(weather) != 0 else ""]
 	t += "Diplomatie: ×%.2f (CHA+WIL)\n" % Attributes.diplomacy_factor(c)
+	t += "\n[b]Ausrüstung[/b]\n%s\n" % gear_text(p)
 	t += "\n[b]Begleiter[/b]\n"
 	var comps := Specs.companions(p)
 	if comps.is_empty():
@@ -119,6 +120,21 @@ func _refresh() -> void:
 		t += "Noch keine – erkunde die Welt!\n"
 	_text.text = t
 	_build_actions(state, i)
+
+
+## Ausruestung als Text: "Speer (8 Nutzungen), Fellrüstung" oder "Keine".
+static func gear_text(p: Dictionary) -> String:
+	var parts: Array = []
+	for id in Equipment.ORDER:
+		if not Equipment.has(p, id):
+			continue
+		var info := Equipment.info(id)
+		if int(info["uses"]) > 0:
+			var n := int(Equipment.owned(p)[id])
+			parts.append("%s (%d %s)" % [info["name"], n, "Nutzung" if n == 1 else "Nutzungen"])
+		else:
+			parts.append(str(info["name"]))
+	return ", ".join(parts) if not parts.is_empty() else "Keine"
 
 
 ## Erfahrung je Paar und Spezialisierungen.

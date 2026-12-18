@@ -28,6 +28,13 @@ func _fog(s: GameState, who: int, cell: Vector2i) -> void:
 		s.explored[s.players[j]["id"]].erase("%d,%d" % [cell.x, cell.y])
 
 
+func _entry(entries: Array, id: String) -> Dictionary:
+	for e in entries:
+		if e["id"] == id:
+			return e
+	return {}
+
+
 func _run() -> void:
 	# --- Toast: Warteschlange ---
 	var toast := Toast.new()
@@ -151,6 +158,102 @@ func _run() -> void:
 		check(world.tile_info.bridge_note(river, me) == "", "Feldinfo: im Nebel keine Flusszeile")
 		s.bruecken.clear()
 		check(world.tile_info.bridge_note(river, me) == "", "Feldinfo: ohne Brücke keine Flusszeile")
+
+	# --- Lager-Menue: Ausruestung ---
+	var p0: Dictionary = s.players[me]
+	var keep_pos = p0["pos"]
+	var keep_inv: Dictionary = p0["inv"].duplicate()
+	var keep_bau = p0.get("bau", []).duplicate()
+	var keep_feat = s.settings.get("features", {}).duplicate()
+	var keep_win = s.settings.get("win", {}).duplicate()
+	s.settings["features"] = {"combat": true, "building": true}
+	p0["pos"] = p0["camp"]
+	p0["actions_left"] = 3
+	p0["bau"] = []
+	for item in ["holz", "stein", "fasern"]:
+		p0["inv"][item] = 6
+	var camp_menu := GameRules.actions_at(s, session.map, session.objects, me, p0["camp"])
+	var speer := _entry(camp_menu, "craft_speer")
+	var fell := _entry(camp_menu, "craft_fellruestung")
+	check(not fell.is_empty() and fell["action"] == "craft" and fell["item"] == "gear" and fell["target"] == "fellruestung",
+		"Lager-Menue: Eintrag Fellruestung (action craft, item gear)")
+	check(not fell.is_empty() and fell["enabled"] and fell["text"].begins_with("Ausrüstung: Fellrüstung ("),
+		"Lager-Menue: Fellruestung herstellbar, Text mit Kosten (%s)" % fell.get("text", ""))
+	check(not speer.is_empty() and not speer["enabled"] and speer["reason"].contains("Werkstatt"),
+		"Lager-Menue: Speer ohne Werkstatt gesperrt mit Grund (%s)" % speer.get("reason", ""))
+	p0["bau"] = [Buildings.WERKSTATT]
+	camp_menu = GameRules.actions_at(s, session.map, session.objects, me, p0["camp"])
+	speer = _entry(camp_menu, "craft_speer")
+	check(not speer.is_empty() and speer["enabled"] and speer["item"] == "gear",
+		"Lager-Menue: Speer mit Werkstatt herstellbar")
+	world._on_menu_chosen(speer, p0["camp"])
+	check(Equipment.has(p0, Equipment.SPEER), "Menue: Speer ueber _on_menu_chosen hergestellt")
+	check(CharacterSheet.gear_text(p0).contains("Speer (10 Nutzungen)"), "Charakterblatt: Speer mit Nutzungen (%s)" % CharacterSheet.gear_text(p0))
+	camp_menu = GameRules.actions_at(s, session.map, session.objects, me, p0["camp"])
+	check(not _entry(camp_menu, "craft_speer")["enabled"], "Lager-Menue: Speer nach Herstellen gesperrt")
+
+	# --- Dorf-Menue: Wintervorrat (Koop) ---
+	var vid := ""
+	for v in s.villages:
+		vid = str(v)
+		break
+	check(vid != "", "Dorf fuer Vorrat-Test gefunden")
+	if vid != "":
+		var vcell := WorldObjects.id_cell(vid)
+		var wc := GameRules.work_cells(s, session.map, vid)
+		if not wc.is_empty():
+			p0["pos"] = wc[0]
+		s.settings["win"] = {"type": "coop", "target": 6, "vorrat": 1}
+		s.dorf_vorrat = {}
+		var rest := DorfVorrat.missing(s, vid)
+		var vitem: String = str(rest.keys()[0])
+		p0["inv"][vitem] = 2
+		var vmenu := GameRules.actions_at(s, session.map, session.objects, me, vcell)
+		var ve := _entry(vmenu, "vorrat")
+		check(not ve.is_empty() and ve["action"] == "vorrat" and ve["target"] == vid and ve["item"] == vitem,
+			"Dorf-Menue (Koop): Eintrag Vorrat (%s)" % ve)
+		check(not ve.is_empty() and ve["enabled"] and int(ve["amount"]) >= 1, "Dorf-Menue (Koop): Vorrat abgebbar")
+		if not ve.is_empty() and ve["enabled"]:
+			var before := int(DorfVorrat.stored(s, vid).get(vitem, 0))
+			world._on_menu_chosen(ve, vcell)
+			check(int(DorfVorrat.stored(s, vid).get(vitem, 0)) == before + int(ve["amount"]), "Menue: Vorrat ueber _on_menu_chosen eingelagert")
+		s.settings["win"] = {"type": "ruf", "target": 5, "rounds": 0}
+		check(_entry(GameRules.actions_at(s, session.map, session.objects, me, vcell), "vorrat").is_empty(),
+			"Dorf-Menue: ohne Koop kein Vorrat-Eintrag")
+
+	# --- HUD: Wetter-Vorhersage nur mit Sternwarte, Winterbedarf nur im Koop ---
+	p0["bau"] = []
+	hud._refresh_extras(s)
+	check(not hud._forecast_label.visible, "HUD: ohne Sternwarte keine Vorhersage")
+	var keep_len = s.settings.get("season_length", 0)
+	s.settings["season_length"] = 10
+	p0["bau"] = [Buildings.STERNWARTE]
+	hud._refresh_extras(s)
+	var fc := Buildings.forecast_weather(s, ResourcePips.viewer(s))
+	check(hud._forecast_label.visible and hud._forecast_label.text == "Morgen: %s" % Weather.NAMES.get(fc, "?"),
+		"HUD: mit Sternwarte 'Morgen: ...' (%s)" % hud._forecast_label.text)
+	p0["bau"] = []
+	hud._refresh_extras(s)
+	check(not hud._forecast_label.visible, "HUD: Vorhersage weg ohne Sternwarte")
+	s.settings["season_length"] = keep_len
+	check(not hud._vorrat_label.visible, "HUD: ohne Koop keine Winterbedarf-Zeile")
+	s.settings["win"] = {"type": "coop", "target": 6, "vorrat": 1}
+	hud._refresh_extras(s)
+	var need := DorfVorrat.required(s)
+	check(hud._vorrat_label.visible and hud._vorrat_label.text == "Winterbedarf: %d von %d Dörfern gedeckt" % [DorfVorrat.covered_count(s), need],
+		"HUD: Koop zeigt Winterbedarf (%s)" % hud._vorrat_label.text)
+	s.settings["win"] = {"type": "coop", "target": 6}
+	hud._refresh_extras(s)
+	check(not hud._vorrat_label.visible, "HUD: Koop ohne Vorrats-Ziel keine Zeile")
+
+	# Zustand zurueck
+	p0["pos"] = keep_pos
+	p0["inv"] = keep_inv
+	p0["bau"] = keep_bau
+	p0.erase("ausruestung")
+	s.dorf_vorrat = {}
+	s.settings["features"] = keep_feat
+	s.settings["win"] = keep_win
 
 	# --- Endbildschirm: Platzierung ---
 	s.gegner = {}

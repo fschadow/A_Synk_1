@@ -43,6 +43,8 @@ var _season_label: Label
 var _last_season := -2
 var _weather_label: Label
 var _last_weather := "-"
+var _forecast_label: Label
+var _vorrat_label: Label
 var _trade_button: Button
 var _team_button: Button
 var _goal_box: HBoxContainer
@@ -177,6 +179,13 @@ func _build() -> void:
 	_weather_label.visible = false
 	_weather_label.add_theme_color_override("font_color", Color("2f5566"))
 	box.add_child(_weather_label)
+	_forecast_label = Label.new()
+	_forecast_label.visible = false
+	_forecast_label.add_theme_color_override("font_color", Color("2f5566"))
+	box.add_child(_forecast_label)
+	_vorrat_label = Label.new()
+	_vorrat_label.visible = false
+	box.add_child(_vorrat_label)
 	_clock_label = Label.new()
 	_clock_label.visible = false
 	box.add_child(_clock_label)
@@ -478,6 +487,7 @@ func _refresh(state: GameState) -> void:
 	_refresh_goal(state)
 	_refresh_mode(state)
 	_refresh_season(state)
+	_refresh_extras(state)
 	_refresh_pause(state)
 
 
@@ -566,6 +576,18 @@ func _refresh_goal(state: GameState) -> void:
 	var turns: int = plan["turns"]
 	_goal_go.disabled = plan["segments"][0].is_empty()
 	_goal_go.text = "Loslaufen (noch %d %s)" % [turns, "Runde" if turns == 1 else "Runden"]
+
+
+## Sternwarte: Wetter der naechsten Runde. Koop: Stand des Winterbedarfs der Doerfer.
+func _refresh_extras(state: GameState) -> void:
+	var forecast := Buildings.forecast_weather(state, ResourcePips.viewer(state))
+	_forecast_label.visible = forecast != ""
+	if forecast != "":
+		_forecast_label.text = "Morgen: %s" % Weather.NAMES.get(forecast, "?")
+	var need := DorfVorrat.required(state)
+	_vorrat_label.visible = DorfVorrat.is_on(state) and need > 0
+	if _vorrat_label.visible:
+		_vorrat_label.text = "Winterbedarf: %d von %d Dörfern gedeckt" % [DorfVorrat.covered_count(state), need]
 
 
 func _refresh_season(state: GameState) -> void:

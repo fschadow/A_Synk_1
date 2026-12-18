@@ -72,6 +72,8 @@ static func describe(move: Dictionary, state: GameState) -> String:
 		GameRules.TYPE_CRAFT:
 			if move.has("vehicle"):
 				return "%s hat ein Fahrzeug gebaut: %s" % [who, Vehicles.info(str(move["vehicle"])).get("name", "")]
+			if move.has("gear"):
+				return "%s hat Ausrüstung hergestellt: %s" % [who, Equipment.info(str(move["gear"])).get("name", "")]
 			return "%s hat ein Werkzeug hergestellt: %s" % [who, Crafting.info(str(move.get("tool", ""))).get("name", "")]
 		GameRules.TYPE_PROJECT:
 			var proj: String = Projects.info(str(move.get("project", ""))).get("name", "")
@@ -80,6 +82,9 @@ static func describe(move: Dictionary, state: GameState) -> String:
 				proj = Projects.info(str(entry.get("project", ""))).get("name", "")
 			return "%s hat für das Dorf gebaut%s: %d %s" % [who, " (%s)" % proj if proj != "" else "",
 				int(move.get("amount", 0)), ResourceConfig.ITEM_NAMES.get(str(move.get("item", "")), "")]
+		GameRules.TYPE_VORRAT:
+			return "%s hat für den Winter eingelagert: %s" % [who,
+				Villages.items_text({str(move.get("item", "")): int(move.get("amount", 0))})]
 		Combat.TYPE_ATTACK:
 			var res := Combat.result_text(move)
 			return "%s hat angegriffen: %s" % [who, res] if res != "" else "%s hat angegriffen!" % who
