@@ -45,6 +45,7 @@ func _init() -> void:
 	test_merge_migration()
 	test_buildings()
 	test_werkstatt()
+	test_fahrzeuge()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1574,6 +1575,142 @@ func test_werkstatt() -> void:
 	check(run_action(u, m, o, Vector2i(1, 0), ResourceConfig.ACT_MINE) == "", "Abbauen kurz vor der Grenze")
 	check(u.players[0]["inv"][ResourceConfig.STEIN] == u.carry_limit(0), "Bonus nur mit Platz im Traglimit")
 	check(u.players[0]["werkzeug"][Crafting.SPITZHACKE] == 4, "Nutzung auch ohne Platz verbraucht")
+
+
+func test_fahrzeuge() -> void:
+	var m := small_map()
+	var b := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	var me: Dictionary = b.players[0]
+	me["actions_left"] = 5
+	me["inv"]["holz"] = 9
+	me["inv"]["aeste"] = 9
+	me["inv"]["stein"] = 9
+	var wagen := Vehicles.make_craft(b, Vehicles.BOLLERWAGEN)
+	check(GameRules.validate(b, m, wagen) == "Dafür brauchst du eine Werkstatt", "Ohne Werkstatt kein Fahrzeug")
+	me["bau"] = [Buildings.WERKSTATT]
+	me["pos"] = Vector2i(1, 0)
+	check(GameRules.validate(b, m, wagen) == "Fahrzeuge baust du nur im eigenen Lager", "Fahrzeug nur im eigenen Lager")
+	me["pos"] = me["camp"]
+	check(GameRules.validate(b, m, Vehicles.make_craft(b, "kutsche")) == "Unbekanntes Fahrzeug", "Unbekanntes Fahrzeug abgelehnt")
+	me["inv"]["aeste"] = 1
+	check(GameRules.validate(b, m, wagen).begins_with("Dir fehlt"), "Bollerwagen: 1 Ast reicht nicht")
+	me["inv"]["holz"] = 4
+	me["inv"]["aeste"] = 2
+	var limit := b.carry_limit(0)
+	check(GameRules.validate(b, m, wagen) == "", "Bollerwagen herstellbar")
+	GameRules.apply(b, JSON.parse_string(JSON.stringify(wagen)))  # Zug wie aus dem Netz
+	check(me["inv"]["holz"] == 0 and me["inv"]["aeste"] == 0 and me["actions_left"] == 4,
+		"Bollerwagen kostet 4 Holz, 2 Aeste, 1 Aktion")
+	check(me["fahrzeug"] == [Vehicles.BOLLERWAGEN], "Bollerwagen im Spielstand")
+	check(b.carry_limit(0) == limit + 3, "Bollerwagen: +3 Tragen")
+	check(me["werkzeug"] == {}, "Fahrzeug ist kein Werkzeug")
+	me["inv"]["holz"] = 9
+	me["inv"]["aeste"] = 9
+	check(GameRules.validate(b, m, wagen) != "", "Bollerwagen nur einmal")
+	me["inv"]["holz"] = 3
+	me["inv"]["stein"] = 1
+	GameRules.apply(b, Vehicles.make_craft(b, Vehicles.SCHLITTEN))
+	check(me["inv"]["holz"] == 0 and me["inv"]["stein"] == 0 and me["actions_left"] == 3, "Schlitten kostet 3 Holz, 1 Stein")
+	me["inv"]["holz"] = 5
+	me["inv"]["aeste"] = 3
+	var boot := Vehicles.make_craft(b, Vehicles.BOOT)
+	check(GameRules.validate(b, m, boot) == "", "Boot herstellbar")
+	GameRules.apply(b, boot)
+	check(me["inv"]["holz"] == 0 and me["inv"]["aeste"] == 0 and me["actions_left"] == 2, "Boot kostet 5 Holz, 3 Aeste")
+	check(me["fahrzeug"] == [Vehicles.BOLLERWAGEN, Vehicles.SCHLITTEN, Vehicles.BOOT], "Alle drei Fahrzeuge")
+	me["actions_left"] = 0
+	b.players[0]["fahrzeug"] = [Vehicles.BOLLERWAGEN]
+	me["inv"]["holz"] = 9
+	me["inv"]["stein"] = 9
+	check(GameRules.validate(b, m, Vehicles.make_craft(b, Vehicles.SCHLITTEN)) == GameRules.NO_ACTIONS, "Fahrzeug braucht eine Aktion")
+	b.players[0]["fahrzeug"] = [Vehicles.BOLLERWAGEN, Vehicles.SCHLITTEN, Vehicles.BOOT]
+	# JSON-Roundtrip und alter Stand ohne Fahrzeuge
+	var b2 := GameState.from_json(b.to_json())
+	check(b2.players[0]["fahrzeug"] == [Vehicles.BOLLERWAGEN, Vehicles.SCHLITTEN, Vehicles.BOOT], "Fahrzeuge ueberleben JSON")
+	check(b2.carry_limit(0) == b.carry_limit(0), "Tragen nach JSON gleich")
+	var old := GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]})
+	check(old.players[0]["fahrzeug"] == [], "Alter Stand: keine Fahrzeuge")
+	# Modus ohne Bauen
+	var frei := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.FREI))
+	frei.players[0]["bau"] = [Buildings.WERKSTATT]
+	frei.players[0]["inv"]["holz"] = 9
+	frei.players[0]["inv"]["aeste"] = 9
+	check(GameRules.validate(frei, m, Vehicles.make_craft(frei, Vehicles.BOOT)) == "Fahrzeuge bauen ist in diesem Spielmodus aus",
+		"Im Modus Frei keine Fahrzeuge")
+	# Schlitten: bei Schnee 1 Schritt weniger (nie unter 1), sonst unveraendert
+	var types := {}
+	for x in 6:
+		for y in 6:
+			types[Vector2i(x, y)] = Terrain.GRASS
+	types[Vector2i(1, 0)] = Terrain.FOREST
+	types[Vector2i(3, 3)] = Terrain.LAKE
+	types[Vector2i(4, 3)] = Terrain.SHALLOW
+	types[Vector2i(3, 4)] = Terrain.POND
+	types[Vector2i(5, 5)] = Terrain.DEEP
+	types[Vector2i(5, 4)] = Terrain.OCEAN
+	var wm := HexMap.from_types(types)
+	var snow := _round_with_weather(Weather.SNOW)
+	var sun := _round_with_weather(Weather.SUN)
+	check(snow[0] > 0 and sun[0] > 0, "Testwetter gefunden")
+	var w := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(0, 5)], GameRules.STEPS_PER_TURN, "t",
+		{"season_length": 10, "map": {"seed": snow[0]}})
+	w.round_number = snow[1]
+	check(w.weather() == Weather.SNOW, "Es schneit")
+	var forest_snow := GameRules.step_cost(w, wm, Vector2i(1, 0))
+	var grass_snow := GameRules.step_cost(w, wm, Vector2i(0, 1))
+	w.players[0]["fahrzeug"] = [Vehicles.SCHLITTEN]
+	check(GameRules.step_cost(w, wm, Vector2i(1, 0)) == forest_snow - 1, "Schlitten: Wald im Schnee 1 weniger")
+	check(GameRules.step_cost(w, wm, Vector2i(0, 1)) == maxi(1, grass_snow - 1), "Schlitten: Wiese nie unter 1")
+	var mv := GameRules.make_move_to(w, wm, Vector2i(1, 0))
+	check(not mv.is_empty() and int(mv["cost"]) == forest_snow - 1 and GameRules.validate(w, wm, mv) == "",
+		"Zug mit Schlitten kostet weniger und ist gueltig")
+	w.settings["map"]["seed"] = sun[0]
+	w.round_number = sun[1]
+	check(GameRules.step_cost(w, wm, Vector2i(1, 0)) == 2, "Schlitten ohne Schnee: Wald normal")
+	var ice := GameState.new_game(["A", "B"], [Vector2i(3, 2), Vector2i(0, 5)], GameRules.STEPS_PER_TURN, "t",
+		{"season_length": 10, "map": {"seed": _seed_with_winter(1)}})
+	ice.round_number = 31
+	ice.players[0]["fahrzeug"] = [Vehicles.SCHLITTEN]
+	check(GameRules.step_cost(ice, wm, Vector2i(3, 3)) == 1, "Schlitten auf Eis: weiter 1 (nie unter 1)")
+	# Boot: Teich, See, seichtes Meer ganzjaehrig; tiefes Meer und Ozean nie
+	var spring := GameState.new_game(["A", "B"], [Vector2i(3, 2), Vector2i(0, 5)], GameRules.STEPS_PER_TURN, "t",
+		{"season_length": 10})
+	check(GameRules.step_cost(spring, wm, Vector2i(3, 3)) == 0, "Ohne Boot: See im Fruehling gesperrt")
+	check(GameRules.make_move_to(spring, wm, Vector2i(3, 3)).is_empty(), "Ohne Boot kein Weg auf den See")
+	var no_boat := GameRules.plan_route(spring, wm, 0, Vector2i(3, 3), true)
+	check(no_boat.get("path", []).is_empty(), "Route ohne Boot: See nicht erreichbar")
+	spring.players[0]["fahrzeug"] = [Vehicles.BOOT]
+	for c in [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)]:
+		check(GameRules.step_cost(spring, wm, c) == Vehicles.BOAT_COST, "Boot: %s befahrbar" % Terrain.NAMES[wm.kind_at(c)])
+	check(GameRules.step_cost(spring, wm, Vector2i(5, 5)) == 0 and GameRules.step_cost(spring, wm, Vector2i(5, 4)) == 0,
+		"Boot: tiefes Meer und Ozean gesperrt")
+	var row := GameRules.make_move_to(spring, wm, Vector2i(3, 3))
+	check(not row.is_empty() and int(row["cost"]) == Vehicles.BOAT_COST and GameRules.validate(spring, wm, row) == "",
+		"Mit Boot auf den See")
+	var route := GameRules.plan_route(spring, wm, 0, Vector2i(4, 3), true)
+	check(not route.get("path", []).is_empty() and not route["blocked"], "Route mit Boot uebers Wasser")
+	spring.explored = {}
+	var fog := GameRules.plan_route(spring, wm, 0, Vector2i(3, 4), true)
+	check(not fog.get("path", []).is_empty() and not fog["blocked"], "Route im Nebel mit Boot nicht versperrt")
+	check(not GameRules.plan_route(spring, wm, 0, Vector2i(3, 4)).is_empty(), "Vorschau im Nebel geht")
+	check(GameRules.plan_route(spring, wm, 0, Vector2i(5, 5), true).get("path", []).is_empty() or
+		GameRules.plan_route(spring, wm, 0, Vector2i(5, 5), true).get("blocked", false), "Tiefes Meer bleibt versperrt")
+	var summer := spring.duplicate_state()
+	summer.round_number = 11
+	check(GameRules.step_cost(summer, wm, Vector2i(3, 3)) == Vehicles.BOAT_COST, "Sommer: Boot schneller als Schwimmen")
+	summer.players[0]["fahrzeug"] = []
+	check(GameRules.step_cost(summer, wm, Vector2i(3, 3)) == Terrain.SWIM_COST, "Sommer ohne Boot: Schwimmen")
+	ice.players[0]["fahrzeug"] = [Vehicles.BOOT]
+	check(GameRules.step_cost(ice, wm, Vector2i(3, 3)) == 1, "Boot auf Eis: normal 1")
+
+
+## Erste [Seed, Runde] (Jahreszeiten 10 Runden) mit diesem Wetter, sonst [0, 0].
+func _round_with_weather(weather: String) -> Array:
+	for seed_value in range(1, 200):
+		for r in range(1, 41):
+			if Weather.for_round(seed_value, r, 10) == weather:
+				return [seed_value, r]
+	return [0, 0]
 
 
 func test_merge_migration() -> void:

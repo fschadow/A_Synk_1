@@ -60,7 +60,7 @@ const TYPE_INVESTIGATE := "investigate"
 const ACT_INVESTIGATE := "investigate"
 ## Fortschritt: Attributpunkt aus Erfahrung, Spezialisierung waehlen (siehe Specs)
 const TYPE_BUILD := "build"  # Gebaeude im eigenen Lager (Feature "building")
-const TYPE_CRAFT := "craft"  # Werkzeug in der Werkstatt herstellen (Feature "building")
+const TYPE_CRAFT := "craft"  # Werkzeug ("tool") oder Fahrzeug ("vehicle") in der Werkstatt (Feature "building")
 const TYPE_TRAIN := "train"
 const TYPE_CHOOSE_PATH := "choose_path"
 ## Teams: einladen, annehmen/ablehnen, verlassen.
@@ -111,6 +111,8 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 	var river := int(Specs.ability(state.current())["river_cost"])
 	var wander := Specs.level(state, state.current_player, Specs.WANDERER)
 	var weather := state.weather() if wander < 3 else Weather.SUN
+	var me := state.current()
+	var vehicles := not Vehicles.owned(me).is_empty()
 	# Doerfer betritt man nicht: man besucht sie vom Nachbarfeld aus.
 	var villages := {}
 	for id in state.villages:
@@ -120,10 +122,15 @@ static func cost_func(state: GameState, map: HexMap) -> Callable:
 			return 0
 		var kind := map.kind_at(cell)
 		var cost := Terrain.move_cost(kind, season, winter)
+		var frozen := Terrain.is_frozen(kind, season, winter)
+		if vehicles:
+			cost = Vehicles.boat_cost(me, cost, kind, frozen)
 		if cost <= 0:
 			return 0
-		if not Terrain.is_frozen(kind, season, winter):
+		if not frozen:
 			cost = maxi(1, cost + Weather.move_extra(weather, kind))
+		if vehicles:
+			cost = Vehicles.sled_cost(me, cost, weather, frozen)
 		if river > 0 and kind == Terrain.RIVER:
 			cost = mini(cost, river)  # Biber-Begleiter: Fluss kostet weniger
 		if wander >= 1 and kind in Terrain.FOREST_KINDS:
@@ -456,6 +463,8 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 	if move.get("type") == TYPE_BUILD and not has_feature(state, "building"):
 		return "Bauen ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_CRAFT and not has_feature(state, "building"):
+		if move.has("vehicle"):
+			return "Fahrzeuge bauen ist in diesem Spielmodus aus"
 		return "Werkzeuge herstellen ist in diesem Spielmodus aus"
 	if move.get("type") == TYPE_JOIN:
 		return _validate_join(state, map, move)
@@ -511,6 +520,8 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 		TYPE_BUILD:
 			return Buildings.validate(state, move, player)
 		TYPE_CRAFT:
+			if move.has("vehicle"):
+				return Vehicles.validate(state, move, player)
 			return Crafting.validate(state, move, player)
 		TYPE_CHOOSE_PATH:
 			return Specs.unlock_reason(state, player, str(move.get("spec", "")))
@@ -788,7 +799,10 @@ static func _apply_typed(state: GameState, m: Dictionary) -> void:
 		TYPE_BUILD:
 			Buildings.apply_build(state, m)
 		TYPE_CRAFT:
-			Crafting.apply_craft(state, m)
+			if m.has("vehicle"):
+				Vehicles.apply_craft(state, m)
+			else:
+				Crafting.apply_craft(state, m)
 		TYPE_TRAIN:
 			var me := state.players[m["player"]]
 			me["xp"][m["pair"]] = Specs.xp(me, m["pair"]) - Specs.xp_cost(m["pair"])
@@ -1392,7 +1406,7 @@ static func normalize_move(move: Dictionary) -> Dictionary:
 			var c := _cell(raw)
 			p.append([c.x, c.y])
 		m["path"] = p
-	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool"]:
+	for key in ["action", "target", "kind", "name", "quest", "item", "offer", "give_map", "want_map", "pair", "attr", "spec", "building", "tool", "vehicle"]:
 		if move.has(key):
 			m[key] = str(move[key])
 	if move.has("pos"):

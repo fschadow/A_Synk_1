@@ -102,6 +102,7 @@ static func make_player(index: int, player_name: String, pos: Vector2i, characte
 		"paths": [],
 		"bau": [],
 		"werkzeug": {},
+		"fahrzeug": [],
 		"camp": pos,
 		"store": ResourceConfig.empty_inventory(),
 		"goal": null,
@@ -175,7 +176,7 @@ func move_points(i: int) -> int:
 func carry_limit(i: int) -> int:
 	var p := players[i]
 	return Attributes.effect(p["char"], "carry") + int(Specs.ability(p)["carry"]) + _warden_bonus(i) \
-		+ Buildings.carry_bonus(p.get("bau", []))
+		+ Buildings.carry_bonus(p.get("bau", [])) + Vehicles.carry_bonus(p.get("fahrzeug", []))
 
 
 ## Sichtweite in Feldern (PER + INT, Raben-/Fuchs-/Eulen-Begleiter mehr).
@@ -353,6 +354,7 @@ func to_dict() -> Dictionary:
 			"paths": p.get("paths", []).duplicate(),
 			"bau": p.get("bau", []).duplicate(),
 			"werkzeug": p.get("werkzeug", {}).duplicate(),
+			"fahrzeug": p.get("fahrzeug", []).duplicate(),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
@@ -408,6 +410,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"paths": Array(p.get("paths", [])).map(func(x): return str(x)),
 			"bau": Array(p.get("bau", [])).map(func(x): return str(x)),
 			"werkzeug": _int_dict(p.get("werkzeug", {})),
+			"fahrzeug": Array(p.get("fahrzeug", [])).map(func(x): return str(x)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
