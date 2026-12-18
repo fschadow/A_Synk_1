@@ -13,6 +13,7 @@ var _load_button: Button
 var _settings_page: SettingsPanel
 var _info_icon: TextureRect
 var _icon_buttons: Array[Button] = []
+var _drive_button: Button
 
 
 func _ready() -> void:
@@ -54,7 +55,7 @@ func _build() -> void:
 	_new_button = _ib(MenuStyle.button(_main_page, "Neues Spiel", func(): Glob.open_game_menu(Glob.MENU_NEW)), "ui_neu", "Neues Spiel")
 	_load_button = _ib(MenuStyle.button(_main_page, "Spiel laden", func(): Glob.open_game_menu(Glob.MENU_LOAD)), "ui_laden", "Spiel laden")
 	_ib(MenuStyle.button(_main_page, "LAN-Spiel", func(): Glob.open_game_menu(Glob.MENU_LAN)), "ui_lan", "LAN-Spiel")
-	_ib(MenuStyle.button(_main_page, "Google Drive", func(): Glob.open_game_menu(Glob.MENU_DRIVE)), "ui_wolke", "Google Drive")
+	_drive_button = _ib(MenuStyle.button(_main_page, "Google Drive", func(): Glob.open_game_menu(Glob.MENU_DRIVE)), "ui_wolke", "Google Drive")
 	_ib(MenuStyle.button(_main_page, "Einstellungen", _show_settings), "ui_einstellungen", "Einstellungen")
 	if OS.get_name() != "Web":
 		_ib(MenuStyle.button(_main_page, "Beenden", func(): get_tree().quit()), "ui_beenden", "Beenden")
@@ -116,6 +117,8 @@ func _apply_mode() -> void:
 		if is_instance_valid(b):
 			_center_icon(b)
 	_main_page_height()
+	# Kindermodus: kein Google Drive (LAN bleibt).
+	_drive_button.visible = not Anzeige.kinder
 	# Meldungsseite: im Bildmodus Warnzeichen statt Ueberschrift (Meldungstext bleibt).
 	_info_icon.visible = Anzeige.shows_icon()
 	_info_title.visible = Anzeige.shows_text()

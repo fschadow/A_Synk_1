@@ -46,6 +46,12 @@ var _creator: CharacterCreator
 var _char_index := -1
 var _drive: DriveMenu
 var _mode_spacer: Label
+var _seed_label: Control
+var _seed_row: HBoxContainer
+## Kindermodus: Standardwerte werden gerade gesetzt (keine Rekursion ueber lobby_changed).
+var _applying_kids := false
+## Kindermodus: nur diese Spielmodi (friedlich bzw. gemeinsam gegen Gegner, kein Wettrennen).
+const KID_MODES := [GameModes.AUFBAU, GameModes.KOOP_WINTER, GameModes.ABENTEUER]
 ## Pro Spieler eine Farbe (wie auf der Karte), damit Kinder ihre Figur erkennen.
 const DEFAULT_COLOR := Color(0.875, 0.875, 0.875)
 
@@ -174,8 +180,10 @@ func _build() -> void:
 		func(i): _set_map("size", MapGen.SIZE_ORDER[i]),
 		MapGen.SIZE_ORDER.map(func(k): return {"icon": "ui_karte", "text": MapGen.SIZE_NAMES[k], "num": "",
 			"px": SIZE_PX.get(k, 32)}))
-	_settings_box.add_child(Anzeige.label("ui_wuerfel", "Seed", 32, 20, DEFAULT_COLOR))
+	_seed_label = Anzeige.label("ui_wuerfel", "Seed", 32, 20, DEFAULT_COLOR)
+	_settings_box.add_child(_seed_label)
 	var seed_row := HBoxContainer.new()
+	_seed_row = seed_row
 	seed_row.add_theme_constant_override("separation", 6)
 	_settings_box.add_child(seed_row)
 	_seed_edit = LineEdit.new()
@@ -246,22 +254,30 @@ func _status_label(parent: Container) -> Label:
 ## Zeile "Beschriftung | Auswahl" in den Einstellungen. Neben dem OptionButton
 ## stehen im Bild-/Beides-Modus Bildkacheln (tiles, siehe DriveMenu.choice).
 func _option_row(text: String, icon: String, items: Array, on_select: Callable, tiles := []) -> OptionButton:
-	_settings_box.add_child(Anzeige.label(icon, text, 32, 20, DEFAULT_COLOR))
+	var lbl := Anzeige.label(icon, text, 32, 20, DEFAULT_COLOR)
+	_settings_box.add_child(lbl)
 	var o := OptionButton.new()
+	o.set_meta("row_label", lbl)
 	o.add_theme_font_size_override("font_size", 20)
 	for item in items:
 		o.add_item(item)
 	o.item_selected.connect(on_select)
 	if tiles.is_empty():
 		_settings_box.add_child(o)
+		o.set_meta("row_widget", o)
 	else:
-		_settings_box.add_child(DriveMenu.choice(o, tiles))
+		var holder := DriveMenu.choice(o, tiles)
+		_settings_box.add_child(holder)
+		o.set_meta("row_widget", holder)
 	return o
 
 
 func _check_row(text: String, icon: String, on_toggle: Callable) -> CheckButton:
-	_settings_box.add_child(Anzeige.label(icon, text, 32, 20, DEFAULT_COLOR))
+	var lbl := Anzeige.label(icon, text, 32, 20, DEFAULT_COLOR)
+	_settings_box.add_child(lbl)
 	var c := CheckButton.new()
+	c.set_meta("row_label", lbl)
+	c.set_meta("row_widget", c)
 	c.add_theme_font_size_override("font_size", 20)
 	c.toggled.connect(on_toggle)
 	c.tooltip_text = text
@@ -395,6 +411,7 @@ func _refresh_found() -> void:
 func _refresh_lobby() -> void:
 	if not _lobby_page.visible:
 		return
+	_apply_kid_defaults()
 	var authority := Net.is_authority()
 	var resume := Net.is_resume()
 	_drive.refresh_lobby()
@@ -465,6 +482,55 @@ func _refresh_lobby() -> void:
 	Anzeige.retext(_lobby_back, "Zurück" if Net.is_local() else "Lobby verlassen", "ui_zurueck" if Net.is_local() else "ui_beenden")
 	for o in [_mode_option, _limit_option, _time_option, _season_option, _preset_option, _size_option]:
 		DriveMenu.sync_tiles(o)
+	_apply_kid_rows()
+
+
+## Kindermodus: nur Spielmodus (kindgerechte Kacheln), Spieler und Start sichtbar;
+## Rundenlimit, Zugzeit, Jahreszeiten, Karte und Seed sind aus. Ohne Kindermodus alles wie bisher.
+func _apply_kid_rows() -> void:
+	var kids := Anzeige.kinder
+	for w in [_limit_option, _time_option, _season_option, _preset_option, _size_option, _combat_check, _seasons_check]:
+		(w.get_meta("row_label") as Control).visible = not kids
+		(w.get_meta("row_widget") as Control).visible = not kids
+	_seed_label.visible = not kids
+	_seed_row.visible = not kids
+	_mode_spacer.visible = not kids
+	_mode_info.visible = not kids
+	var mode_row: Control = _mode_option.get_meta("tile_row")
+	for i in GameModes.ORDER.size():
+		var allowed: bool = not kids or KID_MODES.has(GameModes.ORDER[i])
+		_mode_option.set_item_disabled(i, not allowed)
+		var t := mode_row.get_child(i) as Button
+		t.visible = allowed
+		if kids:
+			t.custom_minimum_size = Vector2(80, 80)
+			t.add_theme_constant_override("icon_max_width", 56)
+		else:
+			t.custom_minimum_size = Vector2(56, 56)
+			t.remove_theme_constant_override("icon_max_width")
+
+
+## Kindermodus (Host/lokal, neues Spiel): versteckte Felder auf Standardwerte setzen,
+## damit nichts Unsichtbares von frueher wirkt. Karte: Kontinente, mittel, Zufalls-Seed.
+func _apply_kid_defaults() -> void:
+	if not Anzeige.kinder or _applying_kids or not Net.is_authority() or Net.is_resume() \
+			or Net.lobby.get("running", false) or Drive.is_active():
+		return
+	_applying_kids = true
+	if not KID_MODES.has(Net.game_mode()):
+		Net.set_mode(GameModes.AUFBAU)
+	var defaults := GameModes.default_options(Net.game_mode())
+	var opts := Net.mode_options()
+	for key in defaults:
+		if opts.get(key) != defaults[key]:
+			Net.set_mode_option(key, defaults[key])
+	if Net.turn_time() != 0:
+		Net.set_turn_time(0)
+	if Net.season_length() != Net.DEFAULT_SEASON_LENGTH:
+		Net.set_season_length(Net.DEFAULT_SEASON_LENGTH)
+	if _map_settings() != MapGen.default_settings():
+		Net.set_map(MapGen.default_settings())
+	_applying_kids = false
 
 
 func _map_settings() -> Dictionary:
@@ -504,11 +570,11 @@ func _ip_hint() -> String:
 		# Bildmodus: nur die Adressen (Hosts tippen sie bei Bedarf ein).
 		var addr := ", ".join(ips) if not ips.is_empty() else "?"
 		var web_urls := Net.web_urls()
-		return addr if web_urls.is_empty() else "%s\n%s" % [addr, web_urls[0]]
+		return addr if web_urls.is_empty() or Anzeige.kinder else "%s\n%s" % [addr, web_urls[0]]
 	var text := "Andere Geräte im selben WLAN finden das Spiel automatisch oder verbinden sich mit: %s" % (
 		", ".join(ips) if not ips.is_empty() else "(keine LAN-Adresse gefunden)")
 	var urls := Net.web_urls()
-	if not urls.is_empty():
+	if not urls.is_empty() and not Anzeige.kinder:
 		text += "\nIm Browser spielen: %s" % urls[0]
 	return text
 
@@ -571,7 +637,9 @@ func _player_row(i: int, p: Dictionary) -> Control:
 	if not Net.is_resume() and Net.players().size() > 1:
 		var can_team := mine or Net.is_authority()
 		var cur_team := str(p.get("team", ""))
-		if Anzeige.mode == Anzeige.TEXT:
+		if Anzeige.kinder:
+			pass  # Kindermodus: keine Teams
+		elif Anzeige.mode == Anzeige.TEXT:
 			var team := OptionButton.new()
 			for t in Net.LOBBY_TEAMS:
 				team.add_item("Kein Team" if t == "" else "Team %s" % t)

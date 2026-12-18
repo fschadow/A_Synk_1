@@ -83,6 +83,13 @@ var _drive_button: Button
 var _takeover_button: Button
 var _settings: SettingsPanel
 var _show_button: Button
+## Kindermodus (Anzeige.kinder): diese Knoepfe sind dann ausgeblendet.
+var _sheet_button: Button
+var _ring_button: CheckButton
+var _auto_button: CheckButton
+var _ping_button: CheckButton
+## Gespeicherter Wert des Auto-Zugende-Schalters (im Kindermodus gilt "aus").
+var _auto_saved := false
 ## "Du bist dran": Hinweis in der Bildschirmmitte + Pling (abschaltbar, gespeichert).
 var _turn_notice: Label
 var _notice_tween: Tween
@@ -274,6 +281,7 @@ func _build() -> void:
 	_team_button.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(_team_button))
 	var sheet := Button.new()
+	_sheet_button = sheet
 	_btn(sheet, "ui_charakter", "Charakter", "I")
 	sheet.pressed.connect(func(): sheet_requested.emit())
 	sheet.mouse_entered.connect(func(): Glob.MouseOnUI = true)
@@ -281,21 +289,26 @@ func _build() -> void:
 	# Vorraete stehen jetzt als Pips an den Feldern (ResourcePips), der Ring
 	# zeigt die Erkundungsweite.
 	var ring := CheckButton.new()
+	_ring_button = ring
 	_btn(ring, "ui_sicht", "Erkundungsweite")
 	ring.button_pressed = true
 	ring.toggled.connect(func(on): ring_toggled.emit(on))
 	ring.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(ring))
 	var auto := CheckButton.new()
+	_auto_button = auto
 	_btn(auto, "ui_auto", "Zug automatisch beenden")
-	auto_end = bool(Net.load_setting("auto_end_turn", false))
+	_auto_saved = bool(Net.load_setting("auto_end_turn", false))
+	auto_end = _auto_saved
 	auto.button_pressed = auto_end
 	auto.toggled.connect(func(on):
-		auto_end = on
+		_auto_saved = on
+		auto_end = on and not Anzeige.kinder
 		Net.save_setting("auto_end_turn", on))
 	auto.mouse_entered.connect(func(): Glob.MouseOnUI = true)
 	box.add_child(MenuStyle.touch(auto))
 	var ping := CheckButton.new()
+	_ping_button = ping
 	_btn(ping, "ui_sound", "Pling, wenn ich dran bin")
 	ping_on = bool(Net.load_setting("turn_ping", true))
 	ping.button_pressed = ping_on
@@ -364,6 +377,7 @@ func _build() -> void:
 	if bool(Net.load_setting("hud_hidden", false)):
 		_panel.visible = false
 		_show_button.visible = true
+	_apply_kinder()
 
 	# --- "Du bist dran" (Mitte, blendet sich aus) ---
 	var ncenter := CenterContainer.new()
@@ -606,7 +620,25 @@ func _season_id(season: int) -> String:
 	return ["fruehling", "sommer", "herbst", "winter"][clampi(season, 0, 3)]
 
 
+## Kindermodus: Experten-Knoepfe (Charakter, Handel, Team, Erkundungsweite,
+## Auto-Zugende, Pling, Ausblenden) aus; sonst wie bisher. Regeln unveraendert.
+func _apply_kinder() -> void:
+	var kids := Anzeige.kinder
+	for b in [_sheet_button, _ring_button, _auto_button, _ping_button, _hide_button]:
+		b.visible = not kids
+	auto_end = _auto_saved and not kids
+	if kids and not _panel.visible:
+		set_panel_hidden(false)
+	if kids:
+		_trade_button.visible = false
+		_team_button.visible = false
+	elif _state != null:
+		_team_button.visible = _state.players.size() > 1
+		_trade_button.visible = _state.players.size() > 1
+
+
 func _on_mode_changed() -> void:
+	_apply_kinder()
 	# Jeden Knopf selbst nachziehen (Anzeige.apply verbindet nur den ersten zuverlaessig).
 	for r in _kbtns:
 		var b: Button = r[0]
@@ -666,11 +698,11 @@ func _refresh(state: GameState) -> void:
 	var invites := TeamDialog.invites_for(state, Net.viewer(state)).size()
 	Anzeige.retext(_team_button, "Team (%d neu)" % invites if invites > 0 else "Team")
 	_set_badge(_team_badge, invites)
-	_team_button.visible = state.players.size() > 1
+	_team_button.visible = state.players.size() > 1 and not Anzeige.kinder
 	var offers := Trade.open_to(state, state.current_player).size()
 	Anzeige.retext(_trade_button, "Handel (%d neu)" % offers if offers > 0 else "Handel")
 	_set_badge(_trade_badge, offers)
-	_trade_button.visible = state.players.size() > 1
+	_trade_button.visible = state.players.size() > 1 and not Anzeige.kinder
 	_refresh_goal(state)
 	_refresh_mode(state)
 	_refresh_season(state)
@@ -1027,7 +1059,9 @@ func _on_turn_started(player_index: int, state: GameState) -> void:
 	_refresh(state)
 	_set_hint("", [])
 	var offers := Trade.open_to(state, player_index).size()
-	if offers > 0 and Net.controls(player_index):
+	if Anzeige.kinder:
+		pass  # Kindermodus: keine Hinweise auf Handel/Charakterblatt (ausgeblendet)
+	elif offers > 0 and Net.controls(player_index):
 		_show_hint("%s hat %d Handelsangebot%s – siehe „Handel“." % [state.players[player_index]["name"], offers,
 			"" if offers == 1 else "e"], 5.0, [{"badge": player_index, "name": state.players[player_index]["name"]}, ["akt_handeln", offers]])
 	elif Net.controls(player_index):

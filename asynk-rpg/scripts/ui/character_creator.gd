@@ -9,6 +9,7 @@ signal finished(character: Dictionary)
 signal cancelled
 
 const FURS := ["", "f2f0ea", "2c2c3a", "c9b49a", "7a5032", "b04020", "6e6a66", "e0c070"]
+const KID_GREEN := Color("3f8f3a")
 const CLOTHS := ["3f6e8c", "7a4a2a", "6f9a3a", "8c2f39", "6a3a7a", "3a6a5a", "c08030", "303848"]
 
 var _char: Dictionary
@@ -31,6 +32,12 @@ var _player_name := ""
 ## Tierart-Bilder (Standardfarben), einmal gezeichnet und fuer alle Oeffnungen behalten.
 static var _species_tex := {}
 var _species_loading := false
+## Kindermodus: nur Tierart (+ Farben) und "Fertig"; Attribute werden ausgewogen vergeben.
+var _attr_grid: GridContainer
+var _points_row: HBoxContainer
+var _random_button: Button
+var _done_button: Button
+var _cancel_button: Button
 
 
 func _ready() -> void:
@@ -41,6 +48,8 @@ func _ready() -> void:
 
 func edit(player_name: String, character: Dictionary) -> void:
 	_char = Attributes.normalize_char(character)
+	if Anzeige.kinder:
+		_char["attrs"] = kid_attrs(_char["species"])
 	_player_name = player_name
 	DriveMenu.set_title(_title, "ui_charakter", "Charakter: %s" % player_name, player_name)
 	_status.text = ""
@@ -85,6 +94,7 @@ func _build() -> void:
 	var points_row := HBoxContainer.new()
 	points_row.add_theme_constant_override("separation", 8)
 	add_child(points_row)
+	_points_row = points_row
 	_points = MenuStyle.label(points_row, "", 20)
 	_points_icons = HBoxContainer.new()
 	_points_icons.add_theme_constant_override("separation", 2)
@@ -93,6 +103,7 @@ func _build() -> void:
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 8)
 	add_child(grid)
+	_attr_grid = grid
 	for id in Attributes.ids():
 		var info := Attributes.attr_info(id)
 		var name_row := Anzeige.label(Icons.attribute(id), "%s (%s)" % [info["name"], info["short"]], 34, 18, DriveMenu.LABEL_COLOR)
@@ -126,9 +137,9 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	add_child(buttons)
-	DriveMenu.ibtn(MenuStyle.button(buttons, "Zufällig", _randomize, 120, 18), "ui_wuerfel", "Zufällig")
-	DriveMenu.ibtn(MenuStyle.button(buttons, "Fertig", _done, 120, 18), "st_ok", "Fertig")
-	DriveMenu.ibtn(MenuStyle.button(buttons, "Abbrechen", func(): cancelled.emit(), 120, 18), "st_nein", "Abbrechen")
+	_random_button = DriveMenu.ibtn(MenuStyle.button(buttons, "Zufällig", _randomize, 120, 18), "ui_wuerfel", "Zufällig")
+	_done_button = DriveMenu.ibtn(MenuStyle.button(buttons, "Fertig", _done, 120, 18), "st_ok", "Fertig")
+	_cancel_button = DriveMenu.ibtn(MenuStyle.button(buttons, "Abbrechen", func(): cancelled.emit(), 120, 18), "st_nein", "Abbrechen")
 	_on_anzeige_changed()
 
 
@@ -197,9 +208,61 @@ func _on_anzeige_changed() -> void:
 	_pairs.visible = Anzeige.shows_text()
 	_points_icons.visible = icons
 	_derived_icons.visible = icons
+	_apply_kinder()
 	_update_species_buttons()
 	if not _char.is_empty():
 		_refresh()
+
+
+## Kindermodus: Attribute, Werte, "Zufällig" und "Abbrechen" aus; "Fertig" gross und gruen.
+func _apply_kinder() -> void:
+	var kids := Anzeige.kinder
+	_attr_grid.visible = not kids
+	_points_row.visible = not kids
+	if kids:
+		_derived.visible = false
+		_derived_icons.visible = false
+		_pairs.visible = false
+		if not _char.is_empty():
+			_char["attrs"] = kid_attrs(_char["species"])
+	_random_button.visible = not kids
+	_cancel_button.visible = not kids
+	if kids:
+		_done_button.set_meta("an_px", 56)
+		Anzeige.retext(_done_button, "Fertig")
+		_done_button.custom_minimum_size = Vector2(160, 72)
+		_done_button.add_theme_stylebox_override("normal", MenuStyle.button_style(KID_GREEN))
+		_done_button.add_theme_stylebox_override("hover", MenuStyle.button_style(KID_GREEN.lightened(0.15)))
+		_done_button.add_theme_stylebox_override("pressed", MenuStyle.button_style(KID_GREEN.darkened(0.15)))
+	elif _done_button.custom_minimum_size.y == 72:
+		_done_button.set_meta("an_px", 36)
+		_done_button.custom_minimum_size = Vector2(120, 48)
+		_done_button.add_theme_stylebox_override("normal", MenuStyle.button_style(MenuStyle.BUTTON_COLOR))
+		_done_button.add_theme_stylebox_override("hover", MenuStyle.button_style(MenuStyle.BUTTON_HOVER))
+		_done_button.add_theme_stylebox_override("pressed", MenuStyle.button_style(MenuStyle.BUTTON_PRESSED))
+		DriveMenu.ibtn(_done_button, "st_ok", "Fertig")
+
+
+## Ausgewogene, gueltige Startwerte (Standardverteilung der Daten; falls die nicht
+## passt: alle auf "start", Rest der Reihe nach verteilt – immer gleich).
+static func kid_attrs(species: String) -> Dictionary:
+	var c := Attributes.default_char(species)
+	if Attributes.validate_creation(c) == "":
+		return c["attrs"]
+	var ids := Attributes.ids()
+	for id in ids:
+		c["attrs"][id] = int(Attributes.data()["start"])
+	var left := Attributes.points_left(c)
+	var i := 0
+	var guard := 0
+	while left > 0 and guard < 1000:
+		var id: String = ids[i % ids.size()]
+		if int(c["attrs"][id]) < int(Attributes.data()["start_max"]):
+			c["attrs"][id] = int(c["attrs"][id]) + 1
+			left -= 1
+		i += 1
+		guard += 1
+	return c["attrs"]
 
 
 ## Punkte, die noch zu verteilen sind, als Sterne (alles verteilt: Haken).
@@ -325,6 +388,8 @@ func _randomize() -> void:
 
 
 func _done() -> void:
+	if Anzeige.kinder:
+		_char["attrs"] = kid_attrs(_char["species"])
 	var err := Attributes.validate_creation(_char)
 	if err != "":
 		_status.text = err

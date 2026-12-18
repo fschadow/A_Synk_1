@@ -17,12 +17,16 @@ const MODE_NAMES := ["bild", "text", "beides"]
 const MAX_ICONS := 10
 
 var mode := BILD
+## Kindermodus: blendet Schwieriges aus (Attribute, Spezialisierungen, Spieler-Handel,
+## Team, Karten-/Zeitoptionen). Die Spielregeln bleiben unveraendert.
+var kinder := false
 
 
 func _ready() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
 	mode = _parse(str(cfg.get_value("ui", "anzeige", "bild")))
+	kinder = bool(cfg.get_value("ui", "kinder", false))
 
 
 static func _parse(s: String) -> int:
@@ -38,6 +42,21 @@ func set_mode(m: int) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
 	cfg.set_value("ui", "anzeige", MODE_NAMES[mode])
+	cfg.save(SETTINGS)
+	changed.emit()
+
+
+## Kindermodus ein/aus (schaltet dabei auf Bildanzeige).
+func set_kinder(on: bool) -> void:
+	if on == kinder:
+		return
+	kinder = on
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
+	cfg.set_value("ui", "kinder", kinder)
+	if on:
+		mode = BILD
+		cfg.set_value("ui", "anzeige", MODE_NAMES[mode])
 	cfg.save(SETTINGS)
 	changed.emit()
 

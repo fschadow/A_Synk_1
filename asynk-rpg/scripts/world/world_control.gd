@@ -86,18 +86,26 @@ func _ready() -> void:
 	_trade = TradeDialog.new()
 	_trade.name = "TradeDialog"
 	$CanvasLayer.add_child(_trade)
-	Hud.trade_requested.connect(func(): _trade.open())
+	# Kindermodus: Handel, Team und Charakterblatt bleiben zu (Knoepfe sind aus).
+	Hud.trade_requested.connect(func():
+		if not Anzeige.kinder:
+			_trade.open())
 	_team = TeamDialog.new()
 	_team.name = "TeamDialog"
 	$CanvasLayer.add_child(_team)
-	Hud.team_requested.connect(func(): _team.open())
+	Hud.team_requested.connect(func():
+		if not Anzeige.kinder:
+			_team.open())
 	tile_info = TileInfoPanel.new()
 	tile_info.name = "TileInfo"
 	$CanvasLayer.add_child(tile_info)
 	_sheet = CharacterSheet.new()
 	_sheet.name = "CharacterSheet"
 	$CanvasLayer.add_child(_sheet)
-	Hud.sheet_requested.connect(func(): _sheet.open())
+	Hud.sheet_requested.connect(func():
+		if not Anzeige.kinder:
+			_sheet.open())
+	Anzeige.changed.connect(_close_expert_dialogs)
 	_store_dialog = StoreDialog.new()
 	_store_dialog.name = "StoreDialog"
 	$CanvasLayer.add_child(_store_dialog)
@@ -249,7 +257,8 @@ func _shortcut(keycode: Key) -> bool:
 				Session.request_end_turn()
 			return true
 		KEY_I:
-			_sheet.open()
+			if not Anzeige.kinder:
+				_sheet.open()
 			return true
 		KEY_L:
 			if _at_own_camp(Session.state.players[Net.viewer(Session.state)]["camp"]):
@@ -258,6 +267,14 @@ func _shortcut(keycode: Key) -> bool:
 				Session.move_rejected.emit("Das Lager öffnet sich nur, wenn du in deinem Lager stehst.")
 			return true
 	return false
+
+
+## Kindermodus eingeschaltet: offene Experten-Fenster schliessen.
+func _close_expert_dialogs() -> void:
+	if Anzeige.kinder:
+		_sheet.visible = false
+		_trade.visible = false
+		_team.visible = false
 
 
 func _blocked() -> bool:

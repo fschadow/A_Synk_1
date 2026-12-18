@@ -38,6 +38,13 @@ func _ready() -> void:
 	_value_label.custom_minimum_size.x = 80
 	_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_build_anzeige()
+	_kids = CheckButton.new()
+	_kids.button_pressed = Anzeige.kinder
+	_kids.add_theme_font_size_override("font_size", 22)
+	_kids.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	DriveMenu.ibtn(_kids, "ui_spieler", "Kindermodus", 40)
+	_kids.toggled.connect(func(on): Anzeige.set_kinder(on))
+	add_child(MenuStyle.touch(_kids))
 	var sfx := CheckButton.new()
 	DriveMenu.ibtn(sfx, "ui_sound", "Soundeffekte")
 	sfx.button_pressed = Sfx.enabled()
@@ -54,6 +61,7 @@ func _ready() -> void:
 ## Umschalter Bild / Text / Beides. Die Knoepfe sehen immer gleich aus (Apfel,
 ## "Abc", beides), damit man sie auch ohne Lesen findet.
 var _mode_buttons: Array[Button] = []
+var _kids: CheckButton
 
 
 func _build_anzeige() -> void:
@@ -73,6 +81,7 @@ func _build_anzeige() -> void:
 		b.tooltip_text = ["Bild", "Text", "Bild + Text"][m]
 		_mode_buttons.append(b)
 	_mark_mode()
+	Anzeige.changed.connect(_mark_mode)
 
 
 func _set_mode(m: int) -> void:
@@ -81,6 +90,8 @@ func _set_mode(m: int) -> void:
 
 
 func _mark_mode() -> void:
+	if _kids != null:
+		_kids.set_pressed_no_signal(Anzeige.kinder)
 	for i in _mode_buttons.size():
 		_mode_buttons[i].set_pressed_no_signal(i == Anzeige.mode)
 

@@ -129,10 +129,12 @@ func _build() -> void:
 	_pickup_items = HBoxContainer.new()
 	_pickup_items.add_theme_constant_override("separation", 6)
 	_pickup_row.add_child(_pickup_items)
-	col.add_child(HSeparator.new())
+	_comp_sep = HSeparator.new()
+	col.add_child(_comp_sep)
 	var comp_row := HBoxContainer.new()
 	comp_row.add_theme_constant_override("separation", 8)
 	col.add_child(comp_row)
+	_comp_row = comp_row
 	_comp_icons = HBoxContainer.new()
 	_comp_icons.add_theme_constant_override("separation", 8)
 	comp_row.add_child(_comp_icons)
@@ -145,6 +147,18 @@ func _build() -> void:
 	_close_button = _button(col, "Schließen", close, "ui_zurueck")
 	_on_mode()
 	Anzeige.changed.connect(_on_mode)
+
+
+## Kindermodus: Begleiter und Beziehungs-Balken aus (Teile hier gemerkt).
+var _comp_sep: HSeparator
+var _comp_row: HBoxContainer
+
+
+## Kindermodus: grosse Bildknoepfe (64 px).
+func _kid_size(b: Button) -> void:
+	if Anzeige.kinder and Anzeige.shows_icon():
+		b.custom_minimum_size = Vector2(64, 64)
+		b.add_theme_constant_override("icon_max_width", 48)
 
 
 func _label(parent: Container, size: int, color: Color) -> Label:
@@ -326,6 +340,7 @@ func _refresh() -> void:
 		if icons:
 			b.tooltip_text = gift_text
 			Kit.fit(b)
+			_kid_size(b)
 	if _gifts.get_child_count() == 0:
 		if icons:
 			_gifts.add_child(Kit.rect("st_nein", 36, "Du hast nichts dabei."))
@@ -350,6 +365,7 @@ func _refresh() -> void:
 			b.tooltip_text = err
 		if icons:
 			Kit.fit(b)
+			_kid_size(b)
 			# geben (fehlende Menge rot) -> bekommen
 			var flow := HFlowContainer.new()
 			flow.add_theme_constant_override("h_separation", 8)
@@ -405,6 +421,19 @@ func _refresh() -> void:
 			_comp_icons.add_child(need_hearts)
 	_companion.visible = texts
 	_comp_icons.tooltip_text = _companion.text
+	# Kindermodus: Begleiter rekrutieren und Beziehungs-Details weg (Herzen bleiben).
+	var kids := Anzeige.kinder
+	_comp_sep.visible = not kids
+	_comp_row.visible = not kids
+	_recruit.visible = not kids
+	_bar.visible = not kids
+	if kids:
+		_relation.visible = false
+	for b in [_give, _pickup, _close_button]:
+		if kids:
+			_kid_size(b)
+		elif b.custom_minimum_size == Vector2(64, 64):
+			Kit.fit(b)
 
 
 func _has_companion_from_here(me: Dictionary) -> bool:
