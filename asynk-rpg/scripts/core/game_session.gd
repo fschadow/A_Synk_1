@@ -276,6 +276,29 @@ func request_build(building: String) -> bool:
 	return _request([Buildings.make_build(state, building)])
 
 
+## Werkzeug (field "tool") oder Fahrzeug (field "vehicle") im Lager herstellen.
+func request_craft(id: String, field := "tool") -> bool:
+	if not _may_act():
+		return false
+	if field == "vehicle":
+		return _request([Vehicles.make_craft(state, id)])
+	return _request([Crafting.make_craft(state, id)])
+
+
+## Rohstoffe in ein Dorf-Bauprojekt geben.
+func request_project(village_id: String, item: String, amount: int, project := "") -> bool:
+	if not _may_act():
+		return false
+	return _request([Projects.make_contribute(state, village_id, item, amount, project)])
+
+
+## Gegner auf der Karte angreifen (target = Gegner-ID).
+func request_attack(target: String) -> bool:
+	if not _may_act():
+		return false
+	return _request([Combat.make_attack(state, target)])
+
+
 ## Lager: amount > 0 einlagern, < 0 holen.
 func request_store(item: String, amount: int) -> bool:
 	if not _may_act():

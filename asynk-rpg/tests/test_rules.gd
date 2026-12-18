@@ -48,6 +48,7 @@ func _init() -> void:
 	test_fahrzeuge()
 	test_projekte()
 	test_kampf()
+	test_menue_eintraege()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1993,6 +1994,35 @@ func test_merge_migration() -> void:
 	var back := GameState.from_dict(d)
 	check(back.is_explored(0, Vector2i(0, 0)) and back.is_explored(1, Vector2i(5, 5)), "Alter Stand: Umgebung der Figuren aufgedeckt")
 	check(back.players[0].has("goal") and back.players[0]["goal"] == null, "goal-Feld vorhanden")
+
+
+## Kontextmenue im Lager: Werkzeug- und Bau-Eintraege mit Werkstatt und Rohstoffen.
+func test_menue_eintraege() -> void:
+	var m := small_map()
+	var b := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 0, "t", GameModes.settings_for(GameModes.AUFBAU))
+	var me: Dictionary = b.players[0]
+	me["actions_left"] = 5
+	me["inv"]["holz"] = 9
+	me["inv"]["stein"] = 9
+	me["inv"]["aeste"] = 9
+	me["bau"] = [Buildings.WERKSTATT]
+	var craft_ok := false
+	var vehicle_ok := false
+	var build_ok := false
+	var no_reason := false
+	for e in GameRules.actions_at(b, m, null, 0, me["camp"]):
+		if e["action"] == "craft" and e["item"] == "tool" and e["target"] == Crafting.AXT and e["enabled"]:
+			craft_ok = true
+		if e["action"] == "craft" and e["item"] == "vehicle" and e["target"] == Vehicles.BOOT and e["enabled"]:
+			vehicle_ok = true
+		if e["action"] == "build" and e["target"] == Buildings.LAGERHAUS and e["enabled"]:
+			build_ok = true
+		if not e["enabled"] and e["reason"] == "":
+			no_reason = true
+	check(craft_ok, "Menue: Werkzeug-Eintrag (Axt) gefunden und aktiv")
+	check(vehicle_ok, "Menue: Fahrzeug-Eintrag (Boot) gefunden und aktiv")
+	check(build_ok, "Menue: Bau-Eintrag (Lagerhaus) gefunden und aktiv")
+	check(not no_reason, "Menue: gesperrte Eintraege haben einen Grund")
 
 
 ## Drive-Spiel: Zugfolge aus mehreren Dateien, KI-Zustaendigkeit, Lobby, Codes.

@@ -69,8 +69,20 @@ static func describe(move: Dictionary, state: GameState) -> String:
 			return "%s war in seinem Lager" % who
 		GameRules.TYPE_BUILD:
 			return "%s hat gebaut: %s" % [who, Buildings.info(str(move.get("building", ""))).get("name", "")]
+		GameRules.TYPE_CRAFT:
+			if move.has("vehicle"):
+				return "%s hat ein Fahrzeug gebaut: %s" % [who, Vehicles.info(str(move["vehicle"])).get("name", "")]
+			return "%s hat ein Werkzeug hergestellt: %s" % [who, Crafting.info(str(move.get("tool", ""))).get("name", "")]
+		GameRules.TYPE_PROJECT:
+			var proj: String = Projects.info(str(move.get("project", ""))).get("name", "")
+			if proj == "":
+				var entry := Projects.active(state, str(move.get("village", "")))
+				proj = Projects.info(str(entry.get("project", ""))).get("name", "")
+			return "%s hat für das Dorf gebaut%s: %d %s" % [who, " (%s)" % proj if proj != "" else "",
+				int(move.get("amount", 0)), ResourceConfig.ITEM_NAMES.get(str(move.get("item", "")), "")]
 		Combat.TYPE_ATTACK:
-			return "%s hat angegriffen!" % who
+			var res := Combat.result_text(move)
+			return "%s hat angegriffen: %s" % [who, res] if res != "" else "%s hat angegriffen!" % who
 	return ""
 
 

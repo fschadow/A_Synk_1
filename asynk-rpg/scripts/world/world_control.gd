@@ -375,6 +375,12 @@ func _on_menu_chosen(entry: Dictionary, cell: Vector2i) -> void:
 			_store_dialog.open()
 		"build":
 			Session.request_build(entry["target"])
+		"craft":
+			Session.request_craft(entry["target"], entry.get("item", "tool"))
+		"project":
+			Session.request_project(entry["target"], entry["item"], int(entry["amount"]), str(entry.get("project", "")))
+		Combat.TYPE_ATTACK:
+			Session.request_attack(entry["target"])
 		ResourceConfig.ACT_WALK:
 			walk_to(cell)
 		ResourceConfig.ACT_FELL:

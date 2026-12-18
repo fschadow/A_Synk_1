@@ -1249,6 +1249,54 @@ static func collect_items(state: GameState, kind: String) -> Array:
 	return ResourceConfig.yields(ResourceConfig.ACT_COLLECT, kind, state.season()).keys()
 
 
+## Menue-Eintrag fuer Werkzeug ("tool") oder Fahrzeug ("vehicle") herstellen.
+static func _craft_entry(state: GameState, player: int, my_turn: bool, not_turn: String, field: String, id: String, text: String, move: Dictionary) -> Dictionary:
+	var e := {"id": "craft_" + id, "action": "craft", "item": field, "target": id,
+		"text": text, "enabled": false, "reason": ""}
+	if not my_turn:
+		e["reason"] = not_turn
+	else:
+		e["reason"] = validate(state, null, move)
+		e["enabled"] = e["reason"] == ""
+	return e
+
+
+## Menue-Eintraege "Fuer das Dorf bauen" (ein Eintrag je moegliches Projekt,
+## bei laufendem Projekt nur dieses). Beitrag: erster fehlender Rohstoff, den der
+## Spieler hat, in der Menge, die passt.
+static func _project_entries(state: GameState, map: HexMap, objects: WorldObjects, player: int, my_turn: bool, not_turn: String, village: String, kind: String) -> Array:
+	var out: Array = []
+	if not has_feature(state, "building"):
+		return out
+	var entry := Projects.active(state, village)
+	var ids: Array = [str(entry["project"])] if not entry.is_empty() else Projects.for_kind(kind)
+	var me := state.players[player]
+	for pid in ids:
+		var cur := entry if not entry.is_empty() else {"project": pid, "contrib": {}}
+		var rest := Projects.remaining(cur)
+		var item := ""
+		var amount := 1
+		for it in rest:
+			if item == "":
+				item = it  # Ersatz: fehlt alles, steht der Grund fuer den ersten
+			if int(me["inv"].get(it, 0)) > 0:
+				item = it
+				amount = mini(int(me["inv"][it]), int(rest[it]))
+				break
+		var e := {"id": "project_" + pid, "action": "project", "item": item, "target": village,
+			"project": pid, "amount": amount,
+			"text": "Für das Dorf bauen (%s)" % Projects.info(pid)["name"], "enabled": false, "reason": ""}
+		if not my_turn:
+			e["reason"] = not_turn
+		elif item == "":
+			e["reason"] = "Das Projekt ist schon bezahlt"
+		else:
+			e["reason"] = validate(state, map, Projects.make_contribute(state, village, item, amount, pid), objects)
+			e["enabled"] = e["reason"] == ""
+		out.append(e)
+	return out
+
+
 ## Alle Aktionen auf einem Feld fuer das Kontextmenue (Auswahl-Modus), auch
 ## die gerade nicht moeglichen mit Grund. Jeder Eintrag:
 ##   {"id": String, "text": String, "enabled": bool, "reason": String,
@@ -1288,6 +1336,27 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 				e["reason"] = Buildings.validate(state, Buildings.make_build(state, id), player)
 				e["enabled"] = e["reason"] == ""
 			out.append(e)
+		# Werkzeuge und Fahrzeuge (nur mit Werkstatt im Menue).
+		if Buildings.owned(me).has(Buildings.WERKSTATT):
+			for id in Crafting.ORDER:
+				out.append(_craft_entry(state, player, my_turn, not_turn, "tool", id,
+					"Werkzeug: %s (%s)" % [Crafting.info(id)["name"], Crafting.cost_text(id)], Crafting.make_craft(state, id)))
+			for id in Vehicles.ORDER:
+				out.append(_craft_entry(state, player, my_turn, not_turn, "vehicle", id,
+					"Fahrzeug: %s (%s)" % [Vehicles.info(id)["name"], Vehicles.cost_text(id)], Vehicles.make_craft(state, id)))
+	# Angriff auf einen erkundeten Gegner auf diesem Feld (nur mit Feature "combat").
+	if has_feature(state, "combat"):
+		var foe := Combat.enemy_at(state, cell)
+		if foe != "" and state.is_explored(player, cell):
+			var e := {"id": "attack", "action": Combat.TYPE_ATTACK, "item": "", "target": foe,
+				"text": "Angreifen (%s)" % Combat.info(str(state.gegner[foe]["kind"])).get("name", "Gegner"),
+				"enabled": false, "reason": ""}
+			if not my_turn:
+				e["reason"] = not_turn
+			else:
+				e["reason"] = validate(state, map, Combat.make_attack(state, foe))
+				e["enabled"] = e["reason"] == ""
+			out.append(e)
 	if objects == null:
 		return out
 	# Abbauen je Objekt auf dem Feld (Fischgrund auch vom Ufer aus). Jedes
@@ -1315,6 +1384,7 @@ static func actions_at(state: GameState, map: HexMap, objects: WorldObjects, pla
 			var v := {"id": "village", "action": "village", "item": "", "target": id,
 				"text": "Dorf besuchen (%s)" % Villages.animal(kind).get("village", "Dorf"), "enabled": true, "reason": ""}
 			out.append(v)
+			out.append_array(_project_entries(state, map, objects, player, my_turn, not_turn, id, kind))
 			continue
 		for action in [ResourceConfig.ACT_COLLECT, ResourceConfig.ACT_FELL, ResourceConfig.ACT_MINE, ResourceConfig.ACT_FISH]:
 			if not ResourceConfig.action_fits(action, kind):
