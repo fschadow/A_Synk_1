@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_herbs (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 37 V16" fill="none" stroke-width="3"/><path d="M20 30 C12 31 7 26 6 19 C13 19 19 23 20 30 Z" fill="#5fa03a"/><path d="M20 26 C28 27 33 22 34 15 C27 15 21 19 20 26 Z" fill="#5fa03a"/><path d="M20 20 C14 17 14 9 20 6 C26 9 26 17 20 20 Z" fill="#7ab648"/><circle cx="20" cy="9" r="3" fill="#8e5bd1" stroke-width="1.5"/>
+  </g>
+</svg>

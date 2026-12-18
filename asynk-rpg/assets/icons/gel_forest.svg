@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- gel_forest (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(11 3) scale(0.95)"><rect x="-2" y="26" width="4" height="8" fill="#a9763f"/><path d="M0 0 L9 14 H4 L11 26 H-11 L-4 14 H-9 Z" fill="#5fa03a"/></g><g transform="translate(28 6) scale(0.85)"><rect x="-2" y="26" width="4" height="8" fill="#a9763f"/><path d="M0 0 L9 14 H4 L11 26 H-11 L-4 14 H-9 Z" fill="#4e8f33"/></g>
+  </g>
+</svg>

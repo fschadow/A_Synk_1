@@ -18,6 +18,7 @@ func check(cond: bool, what: String) -> void:
 
 
 func _ready() -> void:
+	Anzeige.mode = Anzeige.TEXT  # Tests pruefen die Texte; Bildmodus hat test_anzeige
 	_run.call_deferred()
 
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_menue (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="5" y="7" width="30" height="6.5" rx="3.2" fill="#f08a2c"/><rect x="5" y="16.8" width="30" height="6.5" rx="3.2" fill="#f08a2c"/><rect x="5" y="26.5" width="30" height="6.5" rx="3.2" fill="#f08a2c"/>
+  </g>
+</svg>

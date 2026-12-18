@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_tree_autumn (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="17" y="22" width="6" height="14" rx="2" fill="#a9763f"/><path d="M20 4 C28 4 33 9 32 15 C36 19 33 27 26 26 C23 29 17 29 14 26 C7 27 4 19 8 15 C7 9 12 4 20 4 Z" fill="#f08a2c"/><path d="M12 12 C14 9 17 8 19 9" fill="none" stroke="#f2c230" stroke-width="2.2"/><circle cx="26" cy="20" r="2.4" fill="#d93a2f" stroke="none"/><circle cx="14" cy="21" r="2.4" fill="#f2c230" stroke="none"/>
+  </g>
+</svg>

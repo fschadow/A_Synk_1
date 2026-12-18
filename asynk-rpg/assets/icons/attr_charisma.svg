@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- attr_charisma (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M7 5 H33 C36 5 37 7 37 10 V23 C37 26 36 28 33 28 H21 L12 36 V28 H7 C4 28 3 26 3 23 V10 C3 7 4 5 7 5 Z" fill="#9fd3f5"/><path d="M20 24 C12 19 10 15 12 12 C14 9 18 10 20 13 C22 10 26 9 28 12 C30 15 28 19 20 24 Z" fill="#d93a2f" stroke-width="1.5"/>
+  </g>
+</svg>

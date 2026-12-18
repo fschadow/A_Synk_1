@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- attr_ausdauer (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M4 8 H13 C14 15 18 19 24 20 L33 23 C37 24 37 28 37 30 H4 Z" fill="#3d8fd9"/><path d="M3 30 H38 C38 34 36 36 33 36 H8 C5 36 3 34 3 30 Z" fill="#ffffff"/><path d="M14 15 L17 12 M19 18 L22 15" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+  </g>
+</svg>

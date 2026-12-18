@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_tree_bare (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M17 37 L18 20 C16 17 12 15 9 9 M18.5 22 C21 18 26 17 30 10 M18 24 C20 20 20 16 20 8 M23 37 L22 23" fill="none" stroke="#5a3b22" stroke-width="6.5"/><path d="M17 37 L18 20 C16 17 12 15 9 9 M18.5 22 C21 18 26 17 30 10 M18 24 C20 20 20 16 20 8 M23 37 L22 23" fill="none" stroke="#a9763f" stroke-width="3.4"/><path d="M16.5 37 H23.5 L22.5 25 H17.5 Z" fill="#a9763f"/>
+  </g>
+</svg>

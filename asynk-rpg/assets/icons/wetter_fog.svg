@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- wetter_fog (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M11 26 C4 26 3 17 10 16 C11 8 21 7 24 13 C30 10 36 15 34 20 C39 21 38 26 32 26 Z" fill="#b9bdc1" transform="translate(0 -4)"/><path d="M5 26 H35" fill="none" stroke="#5a3b22" stroke-width="5.6" /><path d="M5 26 H35" fill="none" stroke="#e4e8eb" stroke-width="2.4" /><path d="M9 32 H31" fill="none" stroke="#5a3b22" stroke-width="5.6" /><path d="M9 32 H31" fill="none" stroke="#e4e8eb" stroke-width="2.4" /><path d="M5 37 H27" fill="none" stroke="#5a3b22" stroke-width="5.6" /><path d="M5 37 H27" fill="none" stroke="#e4e8eb" stroke-width="2.4" />
+  </g>
+</svg>

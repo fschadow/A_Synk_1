@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- jahr_herbst (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 3 C25 8 33 9 33 17 C33 20 31 21 31 23 C33 27 31 31 27 31 C25 31 22 30 21 31 L21 37 H19 L19 31 C18 30 15 31 13 31 C9 31 7 27 9 23 C9 21 7 20 7 17 C7 9 15 8 20 3 Z" fill="#f08a2c" transform="translate(0 -0.5)"/><path d="M20 33 V16 M20 25 L14 20 M20 25 L26 20" fill="none" stroke="#a63a1a" stroke-width="1.6"/>
+  </g>
+</svg>

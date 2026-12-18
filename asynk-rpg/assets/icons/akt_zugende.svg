@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- akt_zugende (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="20" cy="20" r="16" fill="#5fa03a"/><path d="M9 16 L13 20 L19 12" fill="none" stroke="#ffffff" stroke-width="3.6"/><path d="M12 27 H27 M22 22 L28 27 L22 32" fill="none" stroke="#ffffff" stroke-width="3.6"/>
+  </g>
+</svg>

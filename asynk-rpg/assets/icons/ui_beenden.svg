@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_beenden (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3.5" y="4" width="20" height="32" rx="2.5" fill="#a9763f"/><rect x="7" y="8" width="13" height="24" rx="1.5" fill="#e3b873" stroke-width="1.2"/><circle cx="17" cy="21" r="1.6" fill="#5a3b22" stroke="none"/><path d="M22 16 H28 V11 L38 20 L28 29 V24 H22 Z" fill="#d93a2f"/>
+  </g>
+</svg>

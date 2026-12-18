@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_dorf (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="19" y="17" width="17" height="19" rx="1.5" fill="#e3b873"/><path d="M16.5 19 L27.5 8 L38.5 19 Z" fill="#3d8fd9"/><rect x="24.5" y="25" width="6" height="11" rx="1.5" fill="#a9763f"/><rect x="3" y="21" width="21" height="15" rx="1.5" fill="#e3b873"/><path d="M0.5 23 L13.5 9 L26.5 23 Z" fill="#d93a2f"/><rect x="10" y="27" width="7" height="9" rx="1.5" fill="#a9763f"/>
+  </g>
+</svg>

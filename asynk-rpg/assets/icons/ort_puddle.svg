@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_puddle (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M4 27 C3 19 12 14 22 15 C32 16 38 21 36 28 C34 34 26 36 18 35 C10 35 5 33 4 27 Z" fill="#9fd3f5"/><ellipse cx="20" cy="26" rx="6.5" ry="3" fill="none" stroke="#ffffff" stroke-width="2"/><ellipse cx="20" cy="26" rx="2" ry="1" fill="none" stroke="#ffffff" stroke-width="1.4"/>
+  </g>
+</svg>

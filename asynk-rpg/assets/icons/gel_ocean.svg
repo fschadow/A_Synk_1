@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- gel_ocean (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3" y="5" width="34" height="31" rx="7" fill="#3d8fd9"/><path d="M5 33 C9 30 12 35 16 32 C20 29 23 35 27 32 C30 30 33 31 35 32 V34 C35 35 34 35 33 35 H7 C6 35 5 35 5 34 Z" fill="#9fd3f5" stroke="none"/><path d="M19 6 V28" fill="none" stroke-width="1.6"/><path d="M20.5 8 L32 24 H20.5 Z" fill="#ffffff" stroke-width="1.5"/><path d="M18 11 L9 24 H18 Z" fill="#fff6dc" stroke-width="1.5"/><path d="M8 27 H31 L28 32 H12 Z" fill="#d93a2f" stroke-width="1.5"/>
+  </g>
+</svg>

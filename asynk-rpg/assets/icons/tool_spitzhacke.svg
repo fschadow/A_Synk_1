@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- spitzhacke (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="rotate(30 20 20)">
+      <rect x="18" y="10" width="4.500" height="27" rx="2" fill="#a9763f"/>
+      <path d="M3 17 C4 7 12 4.500 20 7 C28 4.500 36 7 37 17 C32 11.500 26 11 20 13.500 C14 11 8 11.500 3 17 Z" fill="#c9ced3"/>
+      <rect x="16.500" y="5.500" width="7.500" height="9" rx="2" fill="#9aa0a6"/>
+    </g>
+  </g>
+</svg>

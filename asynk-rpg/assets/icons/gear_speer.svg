@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- speer (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="rotate(45 20 19.500)">
+      <rect x="18.500" y="12" width="3" height="26" rx="1.200" fill="#a9763f"/>
+      <path d="M20 1 C27 6 27 11 24.500 14 H15.500 C13 11 13 6 20 1 Z" fill="#c9ced3"/>
+      <path d="M20 4 V12" fill="none" stroke="#9aa0a6" stroke-width="1.300"/>
+      <rect x="16" y="13.500" width="8" height="4" rx="1.500" fill="#d93a2f"/>
+    </g>
+  </g>
+</svg>

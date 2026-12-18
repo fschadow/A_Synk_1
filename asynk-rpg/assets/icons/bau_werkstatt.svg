@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- werkstatt (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="26" y="3" width="5" height="10" fill="#9aa0a6"/>
+    <rect x="5" y="16" width="30" height="19" fill="#e3b873"/>
+    <path d="M3 17 L9 7 L31 7 L37 17 Z" fill="#3d8fd9"/>
+    <path d="M17 24 H33 C33 27 29 27.500 28 28.500 L29 32 H32 V35 H16 V32 H19 L20 28.500 C17 28 17 26 17 24 Z" fill="#9aa0a6"/>
+    <path d="M19 26 H31" fill="none" stroke="#c9ced3" stroke-width="1.500"/>
+    <g transform="translate(10.500 24) rotate(20)">
+      <rect x="-1.500" y="0" width="3" height="12" rx="1.200" fill="#a9763f"/>
+      <rect x="-5" y="-3.500" width="10" height="6" rx="1.500" fill="#c9ced3"/>
+    </g>
+  </g>
+</svg>

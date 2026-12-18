@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_wreck (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 30 C8 28 12 33 17 30 C22 27 26 33 31 30 C34 28 36 29 37 30 V37 H3 Z" fill="#3d8fd9"/><path d="M6 21 H34 L30 31 C28 33 12 33 10 31 Z" fill="#a9763f"/><path d="M20 21 L22 25 L18 28 L21 31" fill="none" stroke="#5a3b22" stroke-width="1.6"/><path d="M17 21 V5 L22 11" fill="none" stroke="#5a3b22" stroke-width="3"/><path d="M17 21 V5 L22 11" fill="none" stroke="#e3b873" stroke-width="1.2"/><path d="M17 8 L9 18 H17 Z" fill="#fff6dc" stroke-width="1.5"/>
+  </g>
+</svg>

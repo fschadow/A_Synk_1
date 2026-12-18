@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_ore (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 36 C2 24 8 12 20 11 C32 12 38 24 37 36 Z" fill="#6f747a"/><path d="M12 22 L17 17 L22 22 L17 27 Z" fill="#f2c230" stroke-width="1.5"/><path d="M24 29 L28 25 L32 29 L28 33 Z" fill="#f08a2c" stroke-width="1.5"/><path d="M8 32 L11 29 L14 32 L11 35 Z" fill="#f2c230" stroke-width="1.5"/><path d="M12 14 C14 12 17 11 19 11" fill="none" stroke="#c9ced3" stroke-width="2"/>
+  </g>
+</svg>

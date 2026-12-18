@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- attr_staerke (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="14" y="17.5" width="12" height="5" rx="2" fill="#9aa0a6"/><rect x="3.5" y="12" width="7.5" height="16" rx="3.4" fill="#d93a2f"/><rect x="9" y="7" width="7" height="26" rx="3.4" fill="#d93a2f"/><rect x="29" y="12" width="7.5" height="16" rx="3.4" fill="#d93a2f"/><rect x="24" y="7" width="7" height="26" rx="3.4" fill="#d93a2f"/>
+  </g>
+</svg>

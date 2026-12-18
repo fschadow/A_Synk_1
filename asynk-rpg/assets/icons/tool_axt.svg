@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- axt (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="rotate(35 20 20)">
+      <rect x="18" y="12" width="4.500" height="25" rx="2" fill="#a9763f"/>
+      <path d="M18 7 C9 3.500 4.500 8 5 13 C5.500 18 9 21 18 19 Z" fill="#c9ced3"/>
+      <rect x="17" y="6" width="8" height="14" rx="2" fill="#9aa0a6"/>
+    </g>
+  </g>
+</svg>

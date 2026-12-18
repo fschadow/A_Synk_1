@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- gel_lake (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 36 L12 14 L20 28 L27 10 L37 36 Z" fill="#9aa0a6"/><path d="M27 10 L30 18 L25 16 Z M12 14 L15 20 L10 19 Z" fill="#ffffff" stroke-width="1.4"/><path d="M3 27 C3 22 12 21 20 21 C30 21 37 22 37 27 C37 33 29 37 20 37 C11 37 3 33 3 27 Z" fill="#3d8fd9"/><path d="M10 28 C13 26 15 30 18 28 M22 31 C25 29 27 33 30 31" fill="none" stroke="#ffffff" stroke-width="1.8"/>
+  </g>
+</svg>

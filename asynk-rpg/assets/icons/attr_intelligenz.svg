@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- attr_intelligenz (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M14 27 C8 22 7 17 9 12 C12 5 28 5 31 12 C33 17 32 22 26 27 V30 H14 Z" fill="#f2c230"/><rect x="14" y="30" width="12" height="4" rx="1.6" fill="#9aa0a6"/><rect x="16" y="34" width="8" height="3" rx="1.5" fill="#9aa0a6"/><path d="M13 14 C14 11 16 10 18 10" fill="none" stroke="#fbe58a" stroke-width="2.2"/>
+  </g>
+</svg>

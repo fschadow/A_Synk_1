@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- gel_river (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3" y="4" width="34" height="32" rx="7" fill="#5fa03a"/><path d="M14 4 C8 12 28 14 22 22 C17 28 30 31 27 37" fill="none" stroke="#5a3b22" stroke-width="9" /><path d="M14 4 C8 12 28 14 22 22 C17 28 30 31 27 37" fill="none" stroke="#9fd3f5" stroke-width="6.5" /><rect x="3" y="4" width="34" height="32" rx="7" fill="none"/>
+  </g>
+</svg>

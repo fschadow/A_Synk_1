@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- gel_grass (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 36 C3 22 12 15 20 15 C28 15 37 22 37 36 Z" fill="#5fa03a"/><path d="M13 31 L11 25 M13 31 L13 23 M13 31 L15 25" fill="none" stroke="#3e7a2a" stroke-width="1.6"/><path d="M26 34 L24 28 M26 34 L26 26 M26 34 L28 28" fill="none" stroke="#3e7a2a" stroke-width="1.6"/><path d="M21 24 L19 18 M21 24 L21 16 M21 24 L23 18" fill="none" stroke="#3e7a2a" stroke-width="1.6"/><circle cx="28" cy="27" r="2.6" fill="#f2c230" stroke-width="1.2"/><circle cx="10" cy="24" r="2.4" fill="#f28ab2" stroke-width="1.2"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_crystal (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M20 3 L27 13 L25 36 H15 L13 13 Z" fill="#8e5bd1"/><path d="M13 13 L5 20 L7 36 H15 Z" fill="#b48ae6"/><path d="M27 13 L35 20 L33 36 H25 Z" fill="#b48ae6"/><path d="M20 3 V36 M13 13 H27" fill="none" stroke-width="1.2"/><path d="M17 10 L18 18" fill="none" stroke="#ffffff" stroke-width="2"/>
+  </g>
+</svg>

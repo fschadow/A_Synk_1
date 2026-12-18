@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_stone (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 36 L5 27 L12 23 L19 26 L21 36 Z" fill="#9aa0a6"/><path d="M18 36 L19 25 L26 20 L34 24 L37 36 Z" fill="#c9ced3"/><path d="M10 24 L13 14 L21 9 L28 14 L29 22 L22 26 Z" fill="#b2b7bb"/><path d="M15 16 L19 12 M7 30 L10 27 M26 27 L30 26" fill="none" stroke="#ffffff" stroke-width="2"/>
+  </g>
+</svg>

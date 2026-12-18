@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- fellruestung (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M13 5 Q20 12 27 5 L36 10 L33 19 L30 18 L30 34 L26.500 31 L23 35 L20 31.500 L17 35 L13.500 31 L10 34 L10 18 L7 19 L4 10 Z" fill="#c9884a"/>
+    <path d="M13 5 Q20 12 27 5 Q26 15 20 17 Q14 15 13 5 Z" fill="#f5e6c8"/>
+    <rect x="10" y="22" width="20" height="4.500" fill="#a9763f"/>
+    <rect x="18" y="21.500" width="4" height="5.500" rx="1" fill="#f2c230" stroke-width="1.200"/>
+    <path d="M14 29 L16 31.500 L17.500 28.500 M23 29 L24.500 31.500 L26.500 28.500 M13 19 L15.500 20 M25 19 L27 20 M6.500 12.500 L10 14 M30 14 L33.500 12.500" fill="none" stroke="#7a4f2a" stroke-width="1.500"/>
+  </g>
+</svg>

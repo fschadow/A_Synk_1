@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- st_voll (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3" y="3" width="34" height="34" rx="9" fill="#fff0ee" stroke="#d93a2f" stroke-width="3.4"/><g transform="translate(5.6 6.5) scale(0.72)"><path d="M10 14 C10 8 14 6 20 6 C26 6 30 8 30 14 L31 33 C31 35 29 36 27 36 H13 C11 36 9 35 9 33 Z" fill="#f08a2c"/><path d="M10 15 C10 8 30 8 30 15 C30 21 10 21 10 15 Z" fill="#f7a85a"/><rect x="13" y="25" width="14" height="8" rx="3" fill="#f2c230"/><path d="M20 20 V24" fill="none"/></g>
+  </g>
+</svg>

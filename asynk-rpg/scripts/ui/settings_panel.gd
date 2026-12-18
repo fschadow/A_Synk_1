@@ -37,6 +37,7 @@ func _ready() -> void:
 	_value_label = MenuStyle.label(row, "", 24)
 	_value_label.custom_minimum_size.x = 80
 	_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_build_anzeige()
 	var sfx := CheckButton.new()
 	sfx.text = "Soundeffekte"
 	sfx.button_pressed = Sfx.enabled()
@@ -50,12 +51,47 @@ func _ready() -> void:
 	refresh()
 
 
+## Umschalter Bild / Text / Beides. Die Knoepfe sehen immer gleich aus (Apfel,
+## "Abc", beides), damit man sie auch ohne Lesen findet.
+var _mode_buttons: Array[Button] = []
+
+
+func _build_anzeige() -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	add_child(row)
+	var labels := ["", "Abc", "Abc"]
+	for m in 3:
+		var b := MenuStyle.button(row, labels[m], func(): _set_mode(m), 96, 22)
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(96, 64)
+		if m != Anzeige.TEXT:
+			b.icon = Icons.tex("res_obst")
+			b.expand_icon = true
+			b.add_theme_constant_override("icon_max_width", 36)
+		b.tooltip_text = ["Bild", "Text", "Bild + Text"][m]
+		_mode_buttons.append(b)
+	_mark_mode()
+
+
+func _set_mode(m: int) -> void:
+	Anzeige.set_mode(m)
+	_mark_mode()
+
+
+func _mark_mode() -> void:
+	for i in _mode_buttons.size():
+		_mode_buttons[i].set_pressed_no_signal(i == Anzeige.mode)
+
+
 ## Anzeige auf den gespeicherten Wert setzen (beim Oeffnen).
 func refresh() -> void:
 	if slider == null:
 		return
 	slider.set_value_no_signal(roundf(UiScale.user_factor * 100.0))
 	_show(slider.value)
+	_mark_mode()
 
 
 func _on_value(v: float) -> void:

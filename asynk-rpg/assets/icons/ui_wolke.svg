@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_wolke (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M10 32 C2 32 1 21 8 20 C8 11 20 8 24 15 C31 12 38 18 35 24 C40 26 39 32 33 32 Z" fill="#bfe0fb"/><path d="M9 22 C10 19 12 17 15 16" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+  </g>
+</svg>

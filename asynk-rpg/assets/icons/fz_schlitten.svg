@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- schlitten (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M4 22 C4 29 7 33 12 33 L36 33" fill="none" stroke-width="5.200"/>
+    <path d="M4 22 C4 29 7 33 12 33 L36 33" fill="none" stroke="#c9ced3" stroke-width="2"/>
+    <rect x="11" y="22" width="3.500" height="9" fill="#a9763f"/>
+    <rect x="28" y="22" width="3.500" height="9" fill="#a9763f"/>
+    <rect x="7" y="14" width="29" height="8.500" rx="2.500" fill="#d93a2f"/>
+    <path d="M17 14.500 V22 M27 14.500 V22" fill="none" stroke="#f4a09a" stroke-width="1.300"/>
+    <path d="M5 22 C3 17 4 13 8 10" fill="none" stroke="#a9763f" stroke-width="1.800"/>
+  </g>
+</svg>

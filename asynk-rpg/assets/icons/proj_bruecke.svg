@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- bruecke (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3" y="24" width="7" height="12" rx="2" fill="#5fa03a"/>
+    <rect x="30" y="24" width="7" height="12" rx="2" fill="#5fa03a"/>
+    <rect x="10" y="25" width="20" height="11" fill="#3d8fd9" stroke="none"/>
+    <path d="M10 25 V36 M30 25 V36" fill="none"/>
+    <path d="M13 30 Q15 28 17 30 T21 30 M23 33 Q25 31 27 33" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <rect x="3" y="19" width="34" height="6" rx="1.500" fill="#a9763f"/>
+    <path d="M9.500 19 V25 M16 19 V25 M22.500 19 V25 M29 19 V25 M35 19 V25" fill="none" stroke-width="1.200"/>
+    <rect x="5" y="9" width="3" height="10" rx="1.200" fill="#e3b873"/>
+    <rect x="18.500" y="9" width="3" height="10" rx="1.200" fill="#e3b873"/>
+    <rect x="32" y="9" width="3" height="10" rx="1.200" fill="#e3b873"/>
+    <rect x="3.500" y="8" width="33" height="3.500" rx="1.700" fill="#a9763f"/>
+  </g>
+</svg>

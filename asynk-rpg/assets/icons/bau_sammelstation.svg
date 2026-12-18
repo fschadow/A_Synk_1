@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- sammelstation (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="5" y="19" width="19" height="16" fill="#e3b873"/>
+    <path d="M2 20 C4 12 9 8 14.5 6 C20 8 25 12 27 20 Z" fill="#f2c230"/>
+    <path d="M9 14 L7 19 M14.5 11 L14.5 19 M20 14 L22 19" fill="none" stroke-width="1.2"/>
+    <path d="M10 35 V29 C10 25 19 25 19 29 V35 Z" fill="#a9763f"/>
+    <path d="M22 27 L37 27 L34.5 36 L24.5 36 Z" fill="#a9763f"/>
+    <path d="M26 27 L27 36 M32 27 L31 36" fill="none" stroke-width="1.2"/>
+    <circle cx="26.5" cy="24" r="3.3" fill="#d93a2f"/>
+    <circle cx="32.5" cy="24.5" r="3" fill="#f08a2c"/>
+    <path d="M29.5 20.5 C29 16 33 15 35 16 C35 19 33 21 29.5 20.5 Z" fill="#5fa03a"/>
+    <path d="M24 22 C24 18 28 17 30 19 C29 22 26 23 24 22 Z" fill="#5fa03a"/>
+  </g>
+</svg>

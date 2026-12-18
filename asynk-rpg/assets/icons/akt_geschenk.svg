@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- akt_geschenk (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="6" y="17" width="28" height="19" rx="2.5" fill="#d93a2f"/><rect x="4" y="12" width="32" height="8" rx="2.5" fill="#e8574c"/><rect x="17" y="12" width="6" height="24" fill="#f2c230"/><path d="M20 12 C14 2 7 6 11 10 C13 12 18 12 20 12 Z" fill="#f2c230"/><path d="M20 12 C26 2 33 6 29 10 C27 12 22 12 20 12 Z" fill="#f2c230"/>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- steinweg (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="3.500" y="3.500" width="33" height="33" rx="8" fill="#8cc152"/>
+    <rect x="6" y="27" width="12" height="8.500" rx="3" fill="#c9ced3"/>
+    <path d="M8.5 29.8 H12" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <rect x="19" y="22" width="12" height="8.500" rx="3" fill="#9aa0a6"/>
+    <path d="M21.5 24.8 H25" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <rect x="6" y="15" width="12" height="8.500" rx="3" fill="#9aa0a6"/>
+    <path d="M8.5 17.8 H12" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <rect x="19" y="8" width="12" height="8.500" rx="3" fill="#c9ced3"/>
+    <path d="M21.5 10.8 H25" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <path d="M7 10 L8 7.500 M9 10 L9.500 8 M30 31 L31 28.500 M32 31 L32.500 29" fill="none" stroke="#5fa03a" stroke-width="1.500"/>
+  </g>
+</svg>

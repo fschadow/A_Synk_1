@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- sichel (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M26 27 C33 13 23 3.500 6 9 C17 10 21 17 18 27 Z" fill="#c9ced3"/>
+    <path d="M9 9.500 C18 8 24 12 25 19" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <path d="M21 23 L26 35" fill="none" stroke-width="6"/>
+    <path d="M21 23 L26 35" fill="none" stroke="#a9763f" stroke-width="2.800"/>
+  </g>
+</svg>

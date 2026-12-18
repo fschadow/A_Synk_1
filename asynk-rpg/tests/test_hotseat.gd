@@ -47,6 +47,7 @@ func settle(secs: float) -> void:
 
 
 func _ready() -> void:
+	Anzeige.mode = Anzeige.TEXT  # Tests pruefen die Texte; Bildmodus hat test_anzeige
 	var world: Node = load("res://scenes/node_2d.tscn").instantiate()
 	var session: GameSession = world.get_node("GameSession")
 	session.autosave = false

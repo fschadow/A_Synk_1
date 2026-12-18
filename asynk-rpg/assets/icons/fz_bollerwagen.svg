@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- bollerwagen (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M12 22 L4 11" fill="none" stroke-width="4.500"/>
+    <path d="M12 22 L4 11" fill="none" stroke="#a9763f" stroke-width="2"/>
+    <path d="M9 13 L14 14" fill="none" stroke-width="2"/>
+    <path d="M10 14 L35 14 L33 28 L12 28 Z" fill="#d93a2f"/>
+    <path d="M10.500 18.500 H34.500" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+    <circle cx="15" cy="30" r="5.500" fill="#f2c230"/>
+    <circle cx="15" cy="30" r="1.500" fill="#a9763f" stroke-width="1.200"/>
+    <circle cx="30" cy="30" r="5.500" fill="#f2c230"/>
+    <circle cx="30" cy="30" r="1.500" fill="#a9763f" stroke-width="1.200"/>
+  </g>
+</svg>

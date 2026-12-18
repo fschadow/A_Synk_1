@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- akt_faellen (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="16" y="22" width="9" height="15" rx="2" fill="#a9763f"/><path d="M20 4 C28 4 33 9 32 15 C36 19 33 27 26 26 C23 29 17 29 14 26 C7 27 4 19 8 15 C7 9 12 4 20 4 Z" fill="#5fa03a" transform="translate(-1 0)"/><path d="M16 29 L22 31.5 L16 34 Z" fill="#e3b873"/><path d="M28 25 L35 35" fill="none" stroke="#5a3b22" stroke-width="5"/><path d="M28 25 L35 35" fill="none" stroke="#a9763f" stroke-width="2.4"/><path d="M26 20 C30 18 34 20 34 24 L28 28 C26 26 25 23 26 20 Z" fill="#c9ced3"/>
+  </g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ui_karte (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9 L14 12 V35 L3 32 Z" fill="#5fa03a"/><path d="M14 12 L26 8 V31 L14 35 Z" fill="#efd79a"/><path d="M26 8 L37 11 V34 L26 31 Z" fill="#8fd0c2"/><path d="M18 28 C22 24 18 19 22 17" fill="none" stroke="#a9763f" stroke-width="1.6" stroke-dasharray="2.4 3"/><circle cx="31" cy="20" r="3.3" fill="#d93a2f" stroke-width="1.4"/>
+  </g>
+</svg>

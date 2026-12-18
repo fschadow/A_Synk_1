@@ -22,6 +22,7 @@ Glob="*res://scripts/core/Globals.gd"
 Net="*res://scripts/net/net.gd"
 Drive="*res://scripts/net/drive_sync.gd"
 UiScale="*res://scripts/ui/ui_scale.gd"
+Anzeige="*res://scripts/ui/anzeige.gd"
 
 [display]
 

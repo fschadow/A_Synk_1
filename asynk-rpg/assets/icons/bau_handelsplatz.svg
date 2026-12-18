@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- handelsplatz (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="5.500" y="15" width="3" height="21" fill="#a9763f"/>
+    <rect x="31.500" y="15" width="3" height="21" fill="#a9763f"/>
+    <path d="M8 7 L16 7 L15 16 L4 16 Z" fill="#d93a2f"/>
+    <path d="M16 7 L24 7 L24 16 L15 16 Z" fill="#ffffff"/>
+    <path d="M24 7 L32 7 L36 16 L24 16 Z" fill="#d93a2f"/>
+    <path d="M4 16 Q7 20 10 16 Q13 20 16 16 Q19 20 22 16 Q25 20 28 16 Q31 20 34 16 L36 16" fill="none"/>
+    <rect x="5" y="27" width="30" height="9" rx="1.500" fill="#a9763f"/>
+    <circle cx="20" cy="22" r="5.500" fill="#f2c230"/>
+    <circle cx="20" cy="22" r="2.800" fill="none" stroke-width="1.300"/>
+  </g>
+</svg>

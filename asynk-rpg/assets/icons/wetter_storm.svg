@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- wetter_storm (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M11 26 C4 26 3 17 10 16 C11 8 21 7 24 13 C30 10 36 15 34 20 C39 21 38 26 32 26 Z" fill="#9aa0a6" transform="translate(0 -4)"/><path d="M22 20 L14 31 H20 L17 39 L27 26 H21 Z" fill="#f2c230" stroke-width="1.5" transform="translate(0 -1)"/>
+  </g>
+</svg>

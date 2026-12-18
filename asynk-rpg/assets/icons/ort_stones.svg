@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <!-- ort_stones (eigene Zeichnung) -->
+  <g stroke="#5a3b22" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="20" cy="28" rx="17" ry="8" fill="#5fa03a"/><rect x="15" y="8" width="7" height="12" rx="3.5" fill="#9aa0a6"/><rect x="5" y="14" width="6.5" height="14" rx="3.2" fill="#9aa0a6"/><rect x="29" y="14" width="6.5" height="14" rx="3.2" fill="#9aa0a6"/><rect x="9" y="22" width="7" height="13" rx="3.5" fill="#9aa0a6"/><rect x="24" y="22" width="7" height="13" rx="3.5" fill="#9aa0a6"/><path d="M17 12 V16" fill="none" stroke="#c9ced3" stroke-width="1.8"/>
+  </g>
+</svg>
