@@ -19,6 +19,10 @@ extends RefCounted
 ##            (POINTS_PER_QUEST je Auftrag + 1 je getragenem Rohstoff)
 ##   coop   – alle gemeinsam: bis Ende des ersten Winters zusammen win.target
 ##            Auftraege erledigen, sonst verlieren alle (Dorf-Vorraete: Phase 2)
+##   gegner – (Abenteuer) sind alle Gegner besiegt, ist das Spiel vorbei:
+##            Platzierung nach besiegten Gegnern (player["siege"]), gleiche Zahl =
+##            gleicher Platz; mehrere auf Platz 1 gewinnen gemeinsam.
+##            Mit Rundenlimit entscheidet bei Limit ebenfalls die Platzierung.
 
 const FREI := "frei"
 const AUFBAU := "aufbau"
@@ -35,16 +39,16 @@ const MODES := {
 		"win": {"type": "none"}, "defaults": {"round_limit": 0}},
 	AUFBAU: {"name": "Aufbau", "beschreibung": "Friedlich: Hilf den Dörfern. Wer zuerst genug Ruf hat, gewinnt.",
 		"features": {"combat": false, "building": true, "seasons": true},
-		"win": {"type": "ruf", "target": 5}, "defaults": {"round_limit": 0}},
+		"win": {"type": "ruf", "target": 8}, "defaults": {"round_limit": 0}},
 	RENNEN: {"name": "Punkte-Rennen", "beschreibung": "Friedlich: Nach dem Rundenlimit gewinnt, wer die meisten Punkte hat (Aufträge, Rohstoffe).",
 		"features": {"combat": false, "building": false, "seasons": true},
 		"win": {"type": "points"}, "defaults": {"round_limit": 20}},
 	KOOP_WINTER: {"name": "Kooperativ: Winter", "beschreibung": "Alle zusammen: Erledigt gemeinsam genug Aufträge, bevor der erste Winter endet.",
 		"features": {"combat": false, "building": false, "seasons": true},
 		"win": {"type": "coop", "target": 6}, "defaults": {"round_limit": 0}},
-	ABENTEUER: {"name": "Abenteuer", "beschreibung": "Mit Kampf: wilde Tiere und Gegner, Ausrüstung (kommt nach und nach).",
+	ABENTEUER: {"name": "Abenteuer", "beschreibung": "Mit Kampf: Besiegt die Schattenwesen. Ist das letzte besiegt, gewinnt, wer die meisten besiegt hat.",
 		"features": {"combat": true, "building": false, "seasons": true},
-		"win": {"type": "none"}, "defaults": {"round_limit": 0}},
+		"win": {"type": "gegner"}, "defaults": {"round_limit": 0}},
 }
 const ORDER := [FREI, AUFBAU, RENNEN, KOOP_WINTER, ABENTEUER]
 ## Diese Modi brauchen Jahreszeiten bzw. ein Rundenlimit (Schalter gesperrt).
@@ -118,6 +122,11 @@ static func _normalize(settings: Dictionary) -> Dictionary:
 ## Ruf eines Spielers (Aufbau-Modus): Auftraege + Ruf aus Dorf-Bauprojekten.
 static func ruf(player: Dictionary) -> int:
 	return player.get("quests", []).size() + int(player.get("ruf_bonus", 0))
+
+
+## Besiegte Gegner eines Spielers (Abenteuer).
+static func siege(player: Dictionary) -> int:
+	return int(player.get("siege", 0))
 
 
 ## Punkte eines Spielers (Punkte-Rennen).

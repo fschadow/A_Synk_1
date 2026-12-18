@@ -9,12 +9,14 @@ extends RefCounted
 ## Beitrag traegt zusaetzlich "project" (Projekt-ID) und startet das Projekt.
 ## Spielstand: state.projekte = {Dorf-ID: {"project": id, "contrib": {Spieler-ID: {item: n}}}},
 ## player["ruf_bonus"] = Ruf aus Projekten (fehlt = 0).
+## state.projekt_stufe = {Dorf-ID: Zahl fertiger Projekte}: jedes weitere Projekt im
+## selben Dorf kostet mehr (cost_for). Ein Dorf kann dasselbe Projekt mehrmals bauen.
 ## Fertige Bruecke: Dorffeld kommt in state.bruecken (Wirkung: GameRules.cost_func).
 
 const BRUECKE := "bruecke"
 const STEINWEG := "steinweg"
-## Ruf je beteiligtem Spieler im Topf eines Projekts.
-const RUF_PER_PLAYER := 2
+## Kleinster Ruf-Topf eines Projekts.
+const MIN_RUF_POOL := 2
 
 ## species: Tierart des Dorfs, das dieses Projekt anbietet.
 const DATA := {
@@ -43,10 +45,29 @@ static func active(state: GameState, village_id: String) -> Dictionary:
 	return state.projekte.get(village_id, {})
 
 
+## Fertige Projekte in einem Dorf (Kosten-Stufe).
+static func stufe(state: GameState, village_id: String) -> int:
+	return int(state.projekt_stufe.get(village_id, 0))
+
+
+## Kosten eines Projekts in diesem Dorf: Basiskosten x (1 + fertige Projekte im Dorf).
+## Anzeige und Pruefung nutzen nur diese Funktion.
+static func cost_for(state: GameState, village_id: String, project: String) -> Dictionary:
+	var base: Dictionary = info(project).get("cost", {})
+	var factor := 1 + stufe(state, village_id)
+	var out := {}
+	for item in base:
+		out[item] = int(base[item]) * factor
+	return out
+
+
 ## Was dem Projekt noch fehlt ({item: n}, nur Eintraege > 0).
-static func remaining(entry: Dictionary) -> Dictionary:
+## entry leer = das laufende Projekt des Dorfs.
+static func remaining(state: GameState, village_id: String, entry: Dictionary = {}) -> Dictionary:
+	if entry.is_empty():
+		entry = active(state, village_id)
 	var rest := {}
-	var cost: Dictionary = info(str(entry.get("project", ""))).get("cost", {})
+	var cost := cost_for(state, village_id, str(entry.get("project", "")))
 	for item in cost:
 		var given := 0
 		for pid in entry.get("contrib", {}):
@@ -90,7 +111,7 @@ static func validate(state: GameState, map: HexMap, move: Dictionary, objects: W
 		return "In diesem Dorf läuft schon ein Projekt (%s)" % info(str(entry["project"]))["name"]
 	var item := str(move.get("item", ""))
 	var amount := int(move.get("amount", 0))
-	var rest := remaining(entry)
+	var rest := remaining(state, village, entry)
 	if not rest.has(item):
 		return "Das Projekt braucht kein %s" % ResourceConfig.ITEM_NAMES.get(item, item)
 	if amount < 1 or int(me["inv"].get(item, 0)) < amount:
@@ -114,8 +135,8 @@ static func apply_contribute(state: GameState, m: Dictionary) -> void:
 	if not entry["contrib"].has(pid):
 		entry["contrib"][pid] = {}
 	entry["contrib"][pid][item] = int(entry["contrib"][pid].get(item, 0)) + amount
-	if remaining(entry).is_empty():
-		var ruf := distribute_ruf(state, entry["contrib"])
+	if remaining(state, village, entry).is_empty():
+		var ruf := distribute_ruf(state, entry["contrib"], cost_for(state, village, str(entry["project"])))
 		for idx in ruf:
 			var p := state.players[idx]
 			p["ruf_bonus"] = int(p.get("ruf_bonus", 0)) + int(ruf[idx])
@@ -124,13 +145,15 @@ static func apply_contribute(state: GameState, m: Dictionary) -> void:
 			if not state.bruecken.has(cell):
 				state.bruecken.append(cell)
 		state.projekte.erase(village)
+		state.projekt_stufe[village] = stufe(state, village) + 1
 
 
-## Ruf eines fertigen Projekts: {Spieler-Index: Ruf}. Topf = 2 je Beteiligtem
-## (mindestens 1 Einheit beigetragen). Jeder bekommt 1, der Rest des Topfs nach
-## Beitragsanteil (abgerundet); was dann noch bleibt, geht an den groessten
-## Beitrag (Gleichstand: kleinerer Spieler-Index).
-static func distribute_ruf(state: GameState, contrib: Dictionary) -> Dictionary:
+## Ruf eines fertigen Projekts: {Spieler-Index: Ruf}. Beteiligt ist, wer mindestens
+## 1 Einheit beigetragen hat. Topf = max(MIN_RUF_POOL, aufgerundet Summe der Kosten / 2),
+## mindestens so gross wie die Zahl der Beteiligten. Jeder bekommt 1, der Rest des
+## Topfs geht nach Beitragsanteil (Rohstoffmenge), abgerundet. Was beim Abrunden
+## uebrig bleibt, verfaellt (Summe <= Topf).
+static func distribute_ruf(state: GameState, contrib: Dictionary, cost: Dictionary) -> Dictionary:
 	var units := {}
 	for idx in state.players.size():
 		var pid := str(state.players[idx]["id"])
@@ -145,15 +168,17 @@ static func distribute_ruf(state: GameState, contrib: Dictionary) -> Dictionary:
 	var total := 0
 	for idx in units:
 		total += int(units[idx])
-	var share := (RUF_PER_PLAYER - 1) * units.size()
-	var given := 0
-	var best := -1
 	var order := units.keys()
 	order.sort()
+	var rest := ruf_pool(cost, units.size()) - units.size()
 	for idx in order:
-		out[idx] = 1 + floori(float(share * int(units[idx])) / total)
-		given += int(out[idx])
-		if best < 0 or int(units[idx]) > int(units[best]):
-			best = idx
-	out[best] = int(out[best]) + RUF_PER_PLAYER * units.size() - given
+		out[idx] = 1 + rest * int(units[idx]) / total
 	return out
+
+
+## Ruf-Topf eines Projekts mit diesen (gestuften) Kosten und so vielen Beteiligten.
+static func ruf_pool(cost: Dictionary, players: int) -> int:
+	var sum := 0
+	for item in cost:
+		sum += int(cost[item])
+	return maxi(maxi(MIN_RUF_POOL, ceili(sum / 2.0)), players)

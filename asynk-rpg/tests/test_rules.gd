@@ -50,6 +50,7 @@ func _init() -> void:
 	test_kampf()
 	test_menue_eintraege()
 	test_bruecke()
+	test_regeln_v2()
 	test_drive_game()
 	print("%d Checks, %d Fehler" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
@@ -1427,9 +1428,11 @@ func test_modes() -> void:
 	# check_winner: Aufbau (Ruf)
 	var a := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.AUFBAU))
 	check(not GameRules.check_winner(a)["over"], "Aufbau: am Anfang nicht vorbei")
-	a.players[1]["quests"] = ["q1", "q2", "q3", "q4", "q5"]
+	a.players[1]["quests"] = ["q1", "q2", "q3", "q4", "q5", "q6", "q7"]
+	check(not GameRules.check_winner(a)["over"], "Aufbau: 7 Ruf reichen nicht (Ziel 8)")
+	a.players[1]["quests"].append("q8")
 	var ra := GameRules.check_winner(a)
-	check(ra["over"] and ra["winner"] == 1, "Aufbau: 5 Ruf gewinnt (%s)" % ra["reason"])
+	check(ra["over"] and ra["winner"] == 1, "Aufbau: 8 Ruf gewinnt (%s)" % ra["reason"])
 	check(GameRules.validate(a, m, GameRules.make_end_turn(a)) == "Das Spiel ist vorbei", "Nach Spielende keine Zuege mehr")
 	# Rennen: nach dem Limit gewinnt der mit den meisten Punkten
 	var r := GameState.new_game(["A", "B"], [Vector2i(0, 0), Vector2i(5, 5)], 4, "t", GameModes.settings_for(GameModes.RENNEN, {"round_limit": 10}))
@@ -1623,7 +1626,7 @@ func test_projekte() -> void:
 	check(proj_do(s, m, 0, "3,3,V", "holz", 3, Projects.BRUECKE) == "", "Bruecke gestartet")
 	check(s.projekte.has("3,3,V") and s.projekte["3,3,V"]["project"] == Projects.BRUECKE, "Projekt am Dorf gebunden")
 	check(me["inv"]["holz"] == 6, "Holz aus dem Inventar")
-	check(Projects.remaining(Projects.active(s, "3,3,V")) == {"holz": 3, "stein": 4}, "Restbedarf 3 Holz, 4 Stein")
+	check(Projects.remaining(s, "3,3,V") == {"holz": 3, "stein": 4}, "Restbedarf 3 Holz, 4 Stein")
 	check(proj_do(s, m, 0, "3,3,V", "stein", 1, Projects.STEINWEG).begins_with("In diesem Dorf läuft schon ein Projekt"),
 		"Nur ein Projekt je Dorf")
 	check(proj_do(s, m, 0, "3,3,V", "holz", 4).begins_with("Das Projekt braucht nur noch"), "Restbedarf-Grenze")
@@ -1639,8 +1642,8 @@ func test_projekte() -> void:
 	check(s2.projekte == s.projekte, "Projekt ueberlebt JSON")
 	check(proj_do(s, m, 0, "3,3,V", "stein", 1) == "", "Letzter Stein")
 	check(not s.projekte.has("3,3,V"), "Fertig: Dorf wieder frei")
-	check(int(me["ruf_bonus"]) == 2 and GameModes.ruf(me) == 2, "1 Spieler: 2 Ruf")
-	check(GameState.from_json(s.to_json()).players[0]["ruf_bonus"] == 2, "Ruf-Bonus ueberlebt JSON")
+	check(int(me["ruf_bonus"]) == 5 and GameModes.ruf(me) == 5, "1 Spieler: ganzer Topf 5 Ruf (Bruecke 10/2)")
+	check(GameState.from_json(s.to_json()).players[0]["ruf_bonus"] == 5, "Ruf-Bonus ueberlebt JSON")
 	check(proj_do(s, m, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "", "Nach Fertigstellung neues Projekt moeglich")
 	var old := GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]})
 	check(old.projekte == {} and old.players[0]["ruf_bonus"] == 0, "Alter Stand: keine Projekte, kein Ruf-Bonus")
@@ -1650,30 +1653,30 @@ func test_projekte() -> void:
 	check(proj_do(d, m, 0, "0,3,V", "holz", 1, Projects.BRUECKE) == "Dieses Projekt gibt es in diesem Dorf nicht",
 		"Bruecke nicht beim Dachs-Dorf")
 	check(proj_do(d, m, 0, "0,3,V", "stein", 8, Projects.STEINWEG) == "", "Steinweg in einem Zug")
-	check(d.projekte.is_empty() and int(d.players[0]["ruf_bonus"]) == 2, "Steinweg fertig, 2 Ruf")
-	# 2 Spieler: 7 zu 3 -> Topf 4: 3 und 1
+	check(d.projekte.is_empty() and int(d.players[0]["ruf_bonus"]) == 4, "Steinweg fertig, Topf 4 Ruf")
+	# 2 Spieler: 7 zu 3 -> Topf 5: je 1, Rest 3 nach Anteil abgerundet (2,1 / 0,9) -> 3 und 1, 1 verfaellt
 	var t := proj_state(2, m)
 	proj_do(t, m, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
 	proj_do(t, m, 0, "3,3,V", "stein", 1)
 	check(proj_do(t, m, 1, "3,3,V", "stein", 3) == "", "Zweiter Spieler gibt dazu")
 	check(t.projekte.is_empty(), "2 Spieler: fertig")
 	check(int(t.players[0]["ruf_bonus"]) == 3 and int(t.players[1]["ruf_bonus"]) == 1, "2 Spieler 7:3 -> 3 und 1 Ruf")
-	# 2 Spieler gleich: 5 zu 5 -> 2 und 2
+	# 2 Spieler gleich: 5 zu 5 -> Topf 5: je 1 + 1 (1,5 abgerundet), 1 verfaellt
 	var e := proj_state(2, m)
 	proj_do(e, m, 0, "3,3,V", "holz", 5, Projects.BRUECKE)
 	proj_do(e, m, 1, "3,3,V", "holz", 1)
 	proj_do(e, m, 1, "3,3,V", "stein", 4)
 	check(int(e.players[0]["ruf_bonus"]) == 2 and int(e.players[1]["ruf_bonus"]) == 2, "2 Spieler 5:5 -> je 2 Ruf")
-	# 3 Spieler: 8:1:1 -> Topf 6: 4, 1, 1 (jeder mindestens 1)
+	# 3 Spieler: 8:1:1 -> Topf 5: je 1, Rest 2 -> 1,6/0,2/0,2 -> 2, 1, 1 (1 verfaellt)
 	var u := proj_state(3, m)
 	proj_do(u, m, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
 	proj_do(u, m, 0, "3,3,V", "stein", 2)
 	proj_do(u, m, 1, "3,3,V", "stein", 1)
 	proj_do(u, m, 2, "3,3,V", "stein", 1)
 	check(u.projekte.is_empty(), "3 Spieler: fertig")
-	check([int(u.players[0]["ruf_bonus"]), int(u.players[1]["ruf_bonus"]), int(u.players[2]["ruf_bonus"])] == [4, 1, 1],
-		"3 Spieler 8:1:1 -> 4, 1, 1 Ruf")
-	# 3 Spieler, Gleichstand beim groessten Beitrag: 2:3:3 -> 1, 3, 2 (Rest an kleineren Index)
+	check([int(u.players[0]["ruf_bonus"]), int(u.players[1]["ruf_bonus"]), int(u.players[2]["ruf_bonus"])] == [2, 1, 1],
+		"3 Spieler 8:1:1 -> 2, 1, 1 Ruf")
+	# 3 Spieler, Steinweg (Topf 4): 2:3:3 -> je 1, Rest 1 nach Anteil ergibt 0 -> 1, 1, 1
 	var g := proj_state(3, m)
 	for p in g.players:
 		p["pos"] = GameRules.work_cells(g, m, "0,3,V")[0]
@@ -1681,10 +1684,11 @@ func test_projekte() -> void:
 	proj_do(g, m, 1, "0,3,V", "stein", 3)
 	proj_do(g, m, 2, "0,3,V", "stein", 3)
 	check(g.projekte.is_empty(), "Steinweg mit 3 Spielern fertig")
-	check([int(g.players[0]["ruf_bonus"]), int(g.players[1]["ruf_bonus"]), int(g.players[2]["ruf_bonus"])] == [1, 3, 2],
-		"3 Spieler 2:3:3 -> 1, 3, 2 Ruf (Rest an kleineren Index)")
-	# Unbeteiligte bekommen nichts, Topf haengt nur an Beteiligten
-	check(Projects.distribute_ruf(g, {str(g.players[1]["id"]): {"stein": 8}}) == {1: 2}, "Nur Beteiligte: 1 Spieler -> 2 Ruf")
+	check([int(g.players[0]["ruf_bonus"]), int(g.players[1]["ruf_bonus"]), int(g.players[2]["ruf_bonus"])] == [1, 1, 1],
+		"3 Spieler 2:3:3 -> 1, 1, 1 Ruf (Rest verfaellt)")
+	# Unbeteiligte bekommen nichts
+	check(Projects.distribute_ruf(g, {str(g.players[1]["id"]): {"stein": 8}}, {"stein": 8}) == {1: 4},
+		"Nur Beteiligte: 1 Spieler -> ganzer Topf")
 	# Aufbau-Sieg zaehlt den Ruf-Bonus mit
 	var win := proj_state(2, m)
 	win.players[0]["ruf_bonus"] = int(win.settings.get("win", {}).get("target", 5))
@@ -1776,6 +1780,8 @@ func test_kampf() -> void:
 
 	# Gegner besiegt: weg, XP, Beute (bis zum Traglimit)
 	var k := kampf_state(2, Combat.WOLF, 1)
+	# Zweiter Gegner weit weg, damit das Abenteuer nach dem Sieg weiterlaeuft.
+	k.gegner["g2"] = {"cell": Vector2i(5, 0), "kind": Combat.GEIST, "hp": 4, "max_hp": 4}
 	_set_attrs(k, 0, {"str": 8})
 	var limit := k.carry_limit(0)
 	k.players[0]["inv"]["fasern"] = limit - 1
@@ -2103,6 +2109,282 @@ func test_bruecke() -> void:
 	q.players[0]["pos"] = GameRules.work_cells(q, sm, "0,3,V")[0]
 	proj_do(q, sm, 0, "0,3,V", "stein", 8, Projects.STEINWEG)
 	check(q.bruecken.size() == 1, "Steinweg baut keine Bruecke")
+
+
+## Regeln v2 (2026-12-18): Gegner sperren Felder (kein Durchgehen), Verfolger,
+## Projekt-Stufen, Ruf-Topf mit Verfall, Aufbau-Ziel 8, Abenteuer mit Platzierung.
+func test_regeln_v2() -> void:
+	var all_known := func(st: GameState) -> void:
+		for p in st.players:
+			var seen := {}
+			for x in 12:
+				for y in 3:
+					seen["%d,%d" % [x, y]] = 1
+			st.explored[p["id"]] = seen
+	var cells_of := func(mv: Dictionary) -> Array:
+		var out := []
+		for raw in mv.get("path", []):
+			out.append(Vector2i(int(raw[0]), int(raw[1])))
+		return out
+	var enemy := Vector2i(3, 1)
+	var target := Vector2i(6, 1)
+	# --- Umweg: Gegner auf (3,1), (3,0) frei -> Weg geht aussen herum
+	var um_map := long_map({Vector2i(3, 2): Terrain.OCEAN})
+	var u := GameState.new_game(["A", "B"], [Vector2i(0, 1), Vector2i(11, 0)], GameRules.STEPS_PER_TURN, "t")
+	all_known.call(u)
+	check(GameRules.step_cost(u, um_map, Vector2i(3, 2)) == 0, "Testkarte: Meer gesperrt")
+	u.gegner = {"g1": {"cell": enemy, "kind": Combat.GEIST, "hp": 4, "max_hp": 4}}
+	u.players[0]["steps_left"] = 20
+	var mv := GameRules.make_move_to(u, um_map, target)
+	var path_cells: Array = cells_of.call(mv)
+	check(not mv.is_empty() and not path_cells.has(enemy) and path_cells.has(Vector2i(3, 0)), "Umweg statt Gegnerfeld")
+	var straight := {"type": GameRules.TYPE_MOVE, "player": 0, "round": u.round_number,
+		"path": [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1]], "cost": 6}
+	check(GameRules.validate(u, um_map, straight) == GameRules.ENEMY_BLOCKS, "Gegnerfeld blockiert den Zug")
+	check(GameRules.make_move_to(u, um_map, enemy).is_empty(), "Gegnerfeld ist kein Ziel")
+	var up := GameRules.plan_route(u, um_map, 0, target)
+	check(not up.is_empty() and not up["path"].has(enemy), "Wegplanung nimmt den Umweg")
+	var r_um := GameRules.reachable(u, um_map, 0, 20)
+	check(not r_um.has(enemy) and r_um.has(target) and r_um[0] == u.players[0]["pos"], "Reichweite ohne Gegnerfeld")
+	# --- Engpass: Spalte 3 nur ueber das Gegnerfeld -> gesperrt, kein Durchgehen
+	var eng_map := long_map({Vector2i(3, 0): Terrain.OCEAN, Vector2i(3, 2): Terrain.OCEAN})
+	var e := u.duplicate_state()
+	e.players[0]["steps_left"] = 20
+	check(GameRules.make_move_to(e, eng_map, target).is_empty(), "Engpass: kein Durchgehen (make_move_to)")
+	check(GameRules.validate(e, eng_map, straight) == GameRules.ENEMY_BLOCKS, "Engpass: Zug durch den Gegner abgelehnt")
+	check(GameRules.plan_route(e, eng_map, 0, target).get("path", []).is_empty(), "Engpass: keine Wegplanung durch den Gegner")
+	check(GameRules.plan_route(e, eng_map, 0, target, true).get("path", []).is_empty()
+		and GameRules.make_route_moves(e, eng_map, target).has("error"), "Engpass: keine Route")
+	var r_eng := GameRules.reachable(e, eng_map, 0, -1)
+	var beyond := false
+	for c in r_eng:
+		if c.x >= 3:
+			beyond = true
+	check(not beyond, "Engpass: Reichweite endet vor dem Gegner")
+	check(GameRules.validate(e, eng_map, {"type": GameRules.TYPE_MOVE, "player": 0, "round": e.round_number,
+		"path": [[1, 1], [2, 1]], "cost": 2}) == "", "Diesseits des Engpasses normal laufen")
+	# Besiegen macht das Feld frei (Angriff nur vom Nachbarfeld)
+	var atk := e.duplicate_state()
+	atk.settings = GameModes.settings_for(GameModes.ABENTEUER)
+	atk.players[0]["pos"] = Vector2i(1, 1)
+	check(Combat.validate(atk, eng_map, Combat.make_attack(atk, "g1")).begins_with("Der Gegner ist zu weit weg"),
+		"Angriff nur vom Nachbarfeld")
+	atk.players[0]["pos"] = Vector2i(2, 1)
+	check(Combat.validate(atk, eng_map, Combat.make_attack(atk, "g1")) == "", "Angriff vom Nachbarfeld erlaubt")
+	e.gegner.erase("g1")
+	var free_mv := GameRules.make_move_to(e, eng_map, target)
+	check(not free_mv.is_empty() and cells_of.call(free_mv).has(enemy), "Gegner besiegt: Engpass frei")
+	check(GameRules.reachable(e, eng_map, 0, 20).has(target), "Gegner besiegt: Reichweite wieder frei")
+
+	# --- Verfolger
+	check(Combat.verhalten(Combat.WOLF) == Combat.VERFOLGER and Combat.verhalten(Combat.GEIST) == Combat.STATIONAER,
+		"Wolf verfolgt, Geist bleibt stehen")
+	var pm := long_map()
+	var mk := func(a_pos: Vector2i, foes: Dictionary, mp: HexMap) -> GameState:
+		var st := GameState.new_game(["A", "B"], [a_pos, Vector2i(11, 2)], 0, "t",
+			GameModes.settings_for(GameModes.ABENTEUER), [], mp)
+		st.gegner = foes
+		return st
+	var wolf := func(c: Vector2i) -> Dictionary: return {"cell": c, "kind": Combat.WOLF, "hp": 6, "max_hp": 6}
+	var geist := func(c: Vector2i) -> Dictionary: return {"cell": c, "kind": Combat.GEIST, "hp": 4, "max_hp": 4}
+	# Radius 3: 1 Feld naeher
+	var v: GameState = mk.call(Vector2i(3, 1), {"g1": wolf.call(Vector2i(6, 1)), "g2": geist.call(Vector2i(3, 2))}, pm)
+	check(HexMap.distance(Vector2i(3, 1), Vector2i(6, 1)) == 3, "Testaufbau: Abstand 3")
+	var v2 := v.duplicate_state()
+	Combat.pursue(v, pm)
+	var w_cell: Vector2i = v.gegner["g1"]["cell"]
+	check(HexMap.distance(w_cell, Vector2i(6, 1)) == 1 and HexMap.distance(w_cell, Vector2i(3, 1)) == 2,
+		"Verfolger: 1 Feld auf den Spieler zu")
+	check(v.gegner["g2"]["cell"] == Vector2i(3, 2), "Stationaerer Gegner bleibt stehen")
+	Combat.pursue(v2, pm)
+	check(v2.gegner["g1"]["cell"] == w_cell, "Verfolger: deterministisch")
+	# Ausserhalb Radius 3: bleibt stehen
+	var far: GameState = mk.call(Vector2i(0, 1), {"g1": wolf.call(Vector2i(6, 1))}, pm)
+	Combat.pursue(far, pm)
+	check(far.gegner["g1"]["cell"] == Vector2i(6, 1), "Verfolger: Spieler weiter als 3 -> bleibt stehen")
+	# Schon daneben: bleibt stehen (greift nicht an)
+	var adj: GameState = mk.call(Vector2i(5, 1), {"g1": wolf.call(Vector2i(6, 1))}, pm)
+	var lp_before := int(adj.players[0]["lp"])
+	Combat.pursue(adj, pm)
+	check(adj.gegner["g1"]["cell"] == Vector2i(6, 1) and int(adj.players[0]["lp"]) == lp_before,
+		"Verfolger daneben: bleibt stehen, kein Angriff")
+	# Zielfeld-Regeln: alle naeheren Nachbarn gesperrt -> bleibt stehen
+	var a_pos := Vector2i(4, 0)
+	var w_pos := Vector2i(6, 1)
+	var closer: Array[Vector2i] = []
+	for n in pm.neighbors(w_pos):
+		if HexMap.distance(n, a_pos) < HexMap.distance(w_pos, a_pos):
+			closer.append(n)
+	check(closer.size() == 2, "Testaufbau: zwei naehere Nachbarn")
+	var water := {}
+	for c in closer:
+		water[c] = Terrain.OCEAN
+	var wm := long_map(water)
+	var ws: GameState = mk.call(a_pos, {"g1": wolf.call(w_pos)}, wm)
+	Combat.pursue(ws, wm)
+	check(ws.gegner["g1"]["cell"] == w_pos, "Verfolger: nicht ins Wasser")
+	var foes := {"g1": wolf.call(w_pos)}
+	for k in closer.size():
+		foes["h%d" % k] = geist.call(closer[k])
+	var gs: GameState = mk.call(a_pos, foes, pm)
+	Combat.pursue(gs, pm)
+	check(gs.gegner["g1"]["cell"] == w_pos, "Verfolger: nicht auf andere Gegner")
+	var vs: GameState = mk.call(a_pos, {"g1": wolf.call(w_pos)}, pm)
+	for c in closer:
+		vs.villages["%d,%d,V" % [c.x, c.y]] = "village_biber_0"
+	Combat.pursue(vs, pm)
+	check(vs.gegner["g1"]["cell"] == w_pos, "Verfolger: nicht aufs Dorf")
+	var ps: GameState = mk.call(a_pos, {"g1": wolf.call(w_pos)}, pm)
+	ps.players[1]["pos"] = closer[0]
+	for k in range(1, closer.size()):
+		ps.gegner["h%d" % k] = geist.call(closer[k])
+	Combat.pursue(ps, pm)
+	check(ps.gegner["g1"]["cell"] == w_pos, "Verfolger: nicht auf Spieler")
+	var open1: GameState = mk.call(a_pos, {"g1": wolf.call(w_pos)}, pm)
+	for k in range(1, closer.size()):
+		open1.gegner["h%d" % k] = geist.call(closer[k])
+	Combat.pursue(open1, pm)
+	check(open1.gegner["g1"]["cell"] == closer[0], "Verfolger: nimmt das freie naehere Feld")
+	# Naechster Spieler, Gleichstand: kleinster Index
+	var two: GameState = mk.call(Vector2i(4, 1), {"g1": wolf.call(Vector2i(6, 1))}, pm)
+	two.players[1]["pos"] = Vector2i(8, 1)
+	Combat.pursue(two, pm)
+	check(HexMap.distance(two.gegner["g1"]["cell"], Vector2i(4, 1)) == 1, "Gleichstand: Spieler mit kleinerem Index")
+	# Engpass weglocken: Wolf im Engpass (3,1), Spieler auf (1,1) -> nach dem Rundenwechsel frei
+	var lure: GameState = mk.call(Vector2i(1, 1), {"g1": wolf.call(enemy)}, eng_map)
+	all_known.call(lure)
+	lure.players[0]["steps_left"] = 20
+	check(GameRules.make_move_to(lure, eng_map, target).is_empty(), "Weglocken: vorher versperrt")
+	var lure0 := lure.duplicate_state()
+	for i in 2:
+		GameRules.apply(lure, GameRules.make_end_turn(lure))
+	check(lure.round_number == 2 and lure.gegner["g1"]["cell"] != enemy, "Rundenwechsel: Verfolger zieht los")
+	check(HexMap.distance(lure.gegner["g1"]["cell"], Vector2i(1, 1)) == 1, "Verfolger steht jetzt neben dem Spieler")
+	lure.players[0]["steps_left"] = 20
+	check(not GameRules.make_move_to(lure, eng_map, target).is_empty(), "Weglocken: Engpass ist frei")
+	check(GameRules.replay(lure0, eng_map, lure.history) == "" and lure0.gegner["g1"]["cell"] == lure.gegner["g1"]["cell"],
+		"Verfolger-Bewegung nachspielbar")
+	var only_turn: GameState = mk.call(Vector2i(1, 1), {"g1": wolf.call(enemy)}, eng_map)
+	GameRules.apply(only_turn, GameRules.make_end_turn(only_turn))
+	check(only_turn.gegner["g1"]["cell"] == enemy, "Kein Rundenwechsel: Verfolger wartet")
+	var lj := GameState.from_json(lure.to_json())
+	check(lj.gegner["g1"]["kind"] == Combat.WOLF and Combat.verhalten(lj.gegner["g1"]["kind"]) == Combat.VERFOLGER
+		and lj.gegner["g1"]["cell"] == lure.gegner["g1"]["cell"], "Gegner-Art und Feld ueberleben JSON")
+
+	# --- Projekt-Stufen: zweite Bruecke kostet mehr
+	var sm := small_map()
+	var q := proj_state(1, sm)
+	q.players[0]["inv"]["holz"] = 30
+	q.players[0]["inv"]["stein"] = 30
+	check(Projects.cost_for(q, "3,3,V", Projects.BRUECKE) == {"holz": 6, "stein": 4}, "Stufe 0: Basiskosten")
+	proj_do(q, sm, 0, "3,3,V", "holz", 6, Projects.BRUECKE)
+	proj_do(q, sm, 0, "3,3,V", "stein", 4)
+	check(q.projekte.is_empty() and Projects.stufe(q, "3,3,V") == 1 and q.projekt_stufe == {"3,3,V": 1}, "Fertig: Stufe 1")
+	check(int(q.players[0]["ruf_bonus"]) == 5, "Erste Bruecke: Topf 5")
+	check(Projects.cost_for(q, "3,3,V", Projects.BRUECKE) == {"holz": 12, "stein": 8}, "Zweite Bruecke: doppelte Kosten")
+	check(Projects.cost_for(q, "0,3,V", Projects.STEINWEG) == {"stein": 8}, "Anderes Dorf: Stufe 0")
+	check(proj_do(q, sm, 0, "3,3,V", "holz", 1, Projects.BRUECKE) == "", "Zweite Bruecke gestartet")
+	check(Projects.remaining(q, "3,3,V") == {"holz": 11, "stein": 8}, "Restbedarf nach Stufe")
+	check(proj_do(q, sm, 0, "3,3,V", "stein", 1, Projects.STEINWEG).begins_with("In diesem Dorf läuft schon ein Projekt"),
+		"Weiter nur ein Projekt je Dorf")
+	check(proj_do(q, sm, 0, "3,3,V", "stein", 9).begins_with("Das Projekt braucht nur noch"), "Grenze nach Stufe")
+	var mid := GameState.from_json(q.to_json())
+	check(mid.projekt_stufe == {"3,3,V": 1} and Projects.remaining(mid, "3,3,V") == {"holz": 11, "stein": 8},
+		"Stufe ueberlebt JSON")
+	var entries := GameRules.actions_at(q, sm, WorldObjects.from_dict(PROJ_OBJECTS), 0, Vector2i(3, 3))
+	var shown := -1
+	for en in entries:
+		if str(en.get("id", "")) == "project_" + Projects.BRUECKE:
+			shown = int(en["amount"])
+	check(shown == 11, "Menue nutzt die gestuften Kosten (11 Holz)")
+	proj_do(q, sm, 0, "3,3,V", "holz", 11)
+	proj_do(q, sm, 0, "3,3,V", "stein", 8)
+	check(q.projekte.is_empty() and Projects.stufe(q, "3,3,V") == 2, "Zweite Bruecke fertig: Stufe 2")
+	check(q.bruecken.size() == 1, "Zweite Bruecke: Dorf nicht doppelt in der Liste")
+	check(int(q.players[0]["ruf_bonus"]) == 5 + 10, "Zweite Bruecke: Topf 10 (20/2)")
+	check(GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]}).projekt_stufe.is_empty(),
+		"Alter Stand: keine Stufen")
+
+	# --- Ruf-Topf: max(2, aufgerundet Kosten/2), mind. Beteiligte; je 1 + Anteil abgerundet, Rest verfaellt
+	var r := proj_state(3, sm)
+	var pid := func(i: int) -> String: return str(r.players[i]["id"])
+	var bru := Projects.cost_for(r, "3,3,V", Projects.BRUECKE)
+	var stw := Projects.cost_for(r, "0,3,V", Projects.STEINWEG)
+	check(Projects.ruf_pool(bru, 1) == 5 and Projects.ruf_pool(stw, 1) == 4, "Topf: Bruecke 5, Steinweg 4")
+	check(Projects.ruf_pool({"stein": 1}, 1) == 2 and Projects.ruf_pool({"stein": 3}, 1) == 2, "Topf: mindestens 2, aufgerundet")
+	check(Projects.ruf_pool({"stein": 2}, 3) == 3, "Topf: auf Zahl der Beteiligten angehoben")
+	var total_of := func(out: Dictionary) -> int:
+		var t := 0
+		for k in out:
+			t += int(out[k])
+		return t
+	check(Projects.distribute_ruf(r, {pid.call(0): {"holz": 6, "stein": 4}}, bru) == {0: 5}, "Ein Beteiligter: ganzer Topf")
+	var d2 := Projects.distribute_ruf(r, {pid.call(0): {"stein": 6}, pid.call(1): {"stein": 2}}, stw)
+	check(d2 == {0: 2, 1: 1} and total_of.call(d2) == 3, "Steinweg 6:2 -> 2 und 1, 1 Ruf verfaellt")
+	var d3 := Projects.distribute_ruf(r, {pid.call(0): {"holz": 8}, pid.call(1): {"stein": 1}, pid.call(2): {"stein": 1}},
+		{"holz": 30, "stein": 10})
+	check(d3 == {0: 14, 1: 2, 2: 2} and total_of.call(d3) == 18, "Topf 20, 8:1:1 -> 14, 2, 2 (2 verfallen)")
+	var d4 := Projects.distribute_ruf(r, {pid.call(0): {"stein": 9}, pid.call(1): {"stein": 1}, pid.call(2): {"stein": 1}},
+		{"stein": 2})
+	check(d4 == {0: 1, 1: 1, 2: 1}, "Topf angehoben auf 3: jeder 1")
+	var d5 := Projects.distribute_ruf(r, {pid.call(1): {"stein": 3}, pid.call(2): {"stein": 3}, pid.call(0): {"stein": 2}}, bru)
+	check(d5 == {0: 1, 1: 1, 2: 1} and total_of.call(d5) == 3, "Bruecke 2:3:3 -> je 1 (mindestens 1, 2 verfallen)")
+	check(Projects.distribute_ruf(r, {}, bru).is_empty(), "Ohne Beteiligte kein Ruf")
+
+	# --- Aufbau: Ziel 8, alte Staende behalten ihr Ziel
+	check(int(GameModes.settings_for(GameModes.AUFBAU)["win"]["target"]) == 8, "Aufbau: Ziel 8 Ruf")
+	var a := proj_state(2, sm)
+	a.players[0]["ruf_bonus"] = 7
+	check(not GameRules.check_winner(a)["over"], "Aufbau: 7 Ruf reicht nicht")
+	a.players[0]["ruf_bonus"] = 8
+	var aw := GameRules.check_winner(a)
+	check(aw["over"] and aw["winner"] == 0, "Aufbau: 8 Ruf gewinnt")
+	var old_dict := a.to_dict()
+	old_dict["settings"]["win"]["target"] = 5
+	var old := GameState.from_json(JSON.stringify(old_dict))
+	old.players[0]["ruf_bonus"] = 5
+	check(int(old.settings["win"]["target"]) == 5 and GameRules.check_winner(old)["over"], "Alter Stand mit Ziel 5 laedt und gilt")
+
+	# --- Abenteuer: Ende bei leerem state.gegner, Platzierung nach Siegen
+	check(GameModes.settings_for(GameModes.ABENTEUER)["win"]["type"] == "gegner", "Abenteuer: Siegtyp gegner")
+	var k: GameState = null
+	for seed_value in range(1, 60):
+		var t := kampf_state(seed_value, Combat.GEIST, 1)
+		if kampf_do(t, sm) == "" and t.gegner.is_empty():
+			k = t
+			break
+	check(k != null, "Abenteuer: ein Seed, bei dem der Angriff trifft")
+	if k != null:
+		check(GameModes.siege(k.players[0]) == 1, "Sieg gezaehlt")
+		var kw := GameRules.check_winner(k)
+		check(kw["over"] and kw["winner"] == 0 and not kw["draw"] and not kw["team"] and kw["platz"] == {0: 1, 1: 2},
+			"Letzter Gegner besiegt: Spiel vorbei, A auf Platz 1")
+		check(GameState.from_json(k.to_json()).players[0]["siege"] == 1, "Siege ueberleben JSON")
+	var ab := kampf_state(1, Combat.WOLF, 6)
+	check(not GameRules.check_winner(ab)["over"], "Abenteuer: Gegner uebrig -> weiter")
+	ab.gegner = {}
+	check(not GameRules.check_winner(ab)["over"], "Abenteuer: nie Gegner besiegt -> nicht vorbei")
+	var three := GameState.new_game(["A", "B", "C"], [Vector2i(0, 0), Vector2i(5, 5), Vector2i(5, 0)], 0, "t",
+		GameModes.settings_for(GameModes.ABENTEUER))
+	three.gegner = {}
+	three.players[0]["siege"] = 1
+	three.players[1]["siege"] = 3
+	three.players[2]["siege"] = 2
+	var w1 := GameRules.check_winner(three)
+	check(w1["over"] and w1["winner"] == 1 and not w1["team"] and not w1["draw"]
+		and w1["platz"] == {0: 3, 1: 1, 2: 2} and str(w1["reason"]).begins_with("Alle Gegner besiegt"),
+		"Platzierung 1/3/2 Siege -> Plaetze 3, 1, 2")
+	three.players[0]["siege"] = 3
+	three.players[2]["siege"] = 1
+	var w2 := GameRules.check_winner(three)
+	check(w2["over"] and w2["platz"] == {0: 1, 1: 1, 2: 3}, "Gleichstand 3/3/1 -> Plaetze 1, 1, 3")
+	check(w2["team"] and not w2["draw"] and w2["winner"] == 0, "Mehrere auf Platz 1: gemeinsam gewonnen")
+	three.players[2]["siege"] = 3
+	check(GameRules.check_winner(three)["platz"] == {0: 1, 1: 1, 2: 1}, "Alle gleich: alle auf Platz 1")
+	check(GameState.from_dict({"players": [{"id": "p1", "name": "A", "pos": [0, 0], "steps_left": 4}]}).players[0]["siege"] == 0,
+		"Alter Stand: 0 Siege")
+	# Andere Modi liefern keine Platzierung (unveraendert)
+	check(not GameRules.check_winner(a).has("platz"), "Aufbau: keine Platzierung")
 
 
 ## Drive-Spiel: Zugfolge aus mehreren Dateien, KI-Zustaendigkeit, Lobby, Codes.

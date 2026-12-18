@@ -14,6 +14,7 @@ Bitte beantworten (Vorschlag ★):
 - **Ruf bei Bauprojekten:** 2 je Beteiligtem, verteilt – nur Annahme; bestätigen oder ändern.
 - **Handy-Bedienung für Hover/Schwebetext:** Tipp-Info ★ oder Langdruck.
 - **Balancing** (Gegnerwerte, Kosten, Ertrag): nach Spieltests; vorher nichts ändern.
+- **Idee Heimlichkeit (später):** Fähigkeit „verstohlen“ könnte erlauben, unbemerkt an einem Gegnerfeld vorbeizukommen (derzeit sperren Gegner Felder vollständig).
 
 ---
 

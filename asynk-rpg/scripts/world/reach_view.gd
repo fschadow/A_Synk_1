@@ -28,8 +28,7 @@ func _update() -> void:
 			and Net.viewer(s) == s.current_player and s.is_active(s.current_player) and not Net.is_ai(s.current_player):
 		var me := s.current()
 		if int(me["steps_left"]) > 0:
-			var reach := _session.map.reachable(me["pos"], s.occupied_cells(s.current_player),
-				int(me["steps_left"]), GameRules.cost_func(s, _session.map))
+			var reach := GameRules.reachable(s, _session.map, s.current_player, int(me["steps_left"]))
 			for c in reach:
 				if c != me["pos"] and s.is_explored(s.current_player, c) and Combat.enemy_at(s, c) == "":
 					cells.append(c)

@@ -8,7 +8,11 @@ extends RefCounted
 ## Spielstand:
 ##   state.gegner = {gegner_id: {"cell": Vector2i, "kind": str, "hp": int, "max_hp": int}}
 ##   player["lp"] = Lebenspunkte (10 + END-Bonus, zu Beginn jedes Zugs wieder voll)
-## Gegner stehen still. Ein Angriff kostet 1 Aktion und ist ein Schlagabtausch:
+##   player["siege"] = besiegte Gegner (Siegbedingung "gegner", fehlt = 0)
+## Gegnerfelder sind fuer Spieler gesperrt (GameRules.walk_cost).
+## Verhalten je Art (DATA "verhalten"): STATIONAER bleibt stehen, VERFOLGER geht
+## einmal pro Rundenwechsel 1 Feld auf den naechsten Spieler im Umkreis
+## PURSUE_RADIUS zu (pursue). Verfolger greifen nie selbst an. Ein Angriff kostet 1 Aktion und ist ein Schlagabtausch:
 ## Spieler wuerfelt (W6 + STR-Bonus + Waffe) gegen die Verteidigung des Gegners,
 ## dann schlaegt der Gegner (falls er noch lebt) einmal zurueck. Wuerfel aus
 ## Kartenseed + Runde + Zahl der bisherigen Zuege + Spieler (replay-fest).
@@ -20,11 +24,17 @@ const MOVE_FEATURES := {TYPE_ATTACK: "combat"}
 const WOLF := "schatten_wolf"
 const GEIST := "schatten_geist"
 const KINDS := [WOLF, GEIST]
+const STATIONAER := "stationaer"
+const VERFOLGER := "verfolger"
+## Verfolger reagieren auf Spieler bis zu dieser Hex-Distanz.
+const PURSUE_RADIUS := 3
 ## Werte je Art: hp, Angriff (= Schaden je Treffer und Bonus auf den Gegenwurf),
-## Verteidigung (so viel muss der Spieler mit W6 + Bonus erreichen), Beute.
+## Verteidigung (so viel muss der Spieler mit W6 + Bonus erreichen), Beute, Verhalten.
 const DATA := {
-	WOLF: {"name": "Schattenwolf", "hp": 6, "angriff": 2, "verteidigung": 4, "beute": {"fasern": 2}},
-	GEIST: {"name": "Schattengeist", "hp": 4, "angriff": 3, "verteidigung": 5, "beute": {"selten": 1}},
+	WOLF: {"name": "Schattenwolf", "hp": 6, "angriff": 2, "verteidigung": 4, "beute": {"fasern": 2},
+		"verhalten": VERFOLGER},
+	GEIST: {"name": "Schattengeist", "hp": 4, "angriff": 3, "verteidigung": 5, "beute": {"selten": 1},
+		"verhalten": STATIONAER},
 }
 const ACTION_COST := 1
 const BASE_LP := 10
@@ -75,6 +85,59 @@ static func enemy_at(state: GameState, cell: Vector2i) -> String:
 		if state.gegner[id]["cell"] == cell:
 			return id
 	return ""
+
+
+## Verhalten einer Gegnerart (STATIONAER oder VERFOLGER).
+static func verhalten(kind: String) -> String:
+	return str(info(kind).get("verhalten", STATIONAER))
+
+
+# ---------------------------------------------------------------- Verfolger
+
+## Verfolger bewegen sich (einmal pro Rundenwechsel, GameRules._maybe_advance):
+## Steht ein Spieler hoechstens PURSUE_RADIUS Felder entfernt, geht der Gegner
+## 1 Feld auf den naechsten zu (Gleichstand: kleinster Spielerindex). Zielfeld:
+## Nachbar, der naeher am Spieler liegt (der naechste; Gleichstand: Reihenfolge von
+## HexMap.neighbors), begehbar, kein Wasser, kein Spieler, kein Dorf, kein Gegner.
+## Gibt es keins, bleibt er stehen. Gegner in sortierter ID-Reihenfolge (replay-fest).
+## Ohne Karte (map == null) bewegt sich niemand.
+static func pursue(state: GameState, map: HexMap) -> void:
+	if map == null or state.gegner.is_empty():
+		return
+	var taken := {}
+	for p in state.players:
+		taken[p["pos"]] = true
+	for id in state.villages:
+		taken[WorldObjects.id_cell(id)] = true
+	for id in state.gegner:
+		taken[state.gegner[id]["cell"]] = true
+	var ids := state.gegner.keys()
+	ids.sort()
+	for id in ids:
+		var e: Dictionary = state.gegner[id]
+		if verhalten(str(e["kind"])) != VERFOLGER:
+			continue
+		var from: Vector2i = e["cell"]
+		var target := Vector2i.ZERO
+		var best := -1
+		for p in state.players:
+			var d := HexMap.distance(from, p["pos"])
+			if d <= PURSUE_RADIUS and (best < 0 or d < best):
+				best = d
+				target = p["pos"]
+		if best <= 1:
+			continue  # niemand in der Naehe oder schon daneben
+		var step := from
+		var step_d := best
+		for n in map.neighbors(from):
+			var d := HexMap.distance(n, target)
+			if d < step_d and not taken.has(n) and map.is_walkable(n) and not Terrain.is_water(map.kind_at(n)):
+				step = n
+				step_d = d
+		if step != from:
+			taken.erase(from)
+			taken[step] = true
+			e["cell"] = step
 
 
 # ---------------------------------------------------------------- Platzierung
@@ -213,6 +276,7 @@ static func apply(state: GameState, m: Dictionary) -> void:
 	var beute := {}
 	if int(e["hp"]) <= 0:
 		state.gegner.erase(id)
+		me["siege"] = int(me.get("siege", 0)) + 1
 		Specs.add_xp(me, KILL_XP_PAIR, KILL_XP)
 		var limit := state.carry_limit(p)
 		for item in d["beute"]:

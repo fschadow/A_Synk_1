@@ -81,7 +81,7 @@ const BRIDGE_RADIUS := 2
 ## Liefert {} wenn das Ziel nicht (mit den restlichen Schritten) erreichbar ist.
 static func make_move_to(state: GameState, map: HexMap, target: Vector2i) -> Dictionary:
 	var me := state.current()
-	var cost := cost_func(state, map)
+	var cost := walk_cost(state, map)
 	var path := map.find_path(me["pos"], target, state.occupied_cells(state.current_player), me["steps_left"], cost)
 	if path.is_empty():
 		return {}
@@ -150,6 +150,40 @@ static func near_bridge(bruecken: Array, cell: Vector2i) -> bool:
 		if HexCoord.distance(b, cell) <= BRIDGE_RADIUS:
 			return true
 	return false
+
+
+# ---------------------------------------------------------------- Gegner versperren Felder
+
+## Ein Feld mit lebendem Gegner ist fuer Gehen, Wegplanung, Reichweite und KI
+## vollstaendig gesperrt (kein Durchgehen). Im Engpass muss man den Gegner erst
+## besiegen (Angriff vom Nachbarfeld) oder einen Verfolger weglocken (Combat.pursue).
+## Alle Stellen (make_move_to, validate, plan_route, make_route_moves, reachable)
+## nutzen walk_cost.
+const ENEMY_BLOCKS := "Ein Gegner versperrt den Weg"
+
+
+## Felder mit lebenden Gegnern: {Feld: true}.
+static func enemy_cells(state: GameState) -> Dictionary:
+	var out := {}
+	for id in state.gegner:
+		out[state.gegner[id]["cell"]] = true
+	return out
+
+
+## Gelaendekosten (cost_func) mit gesperrten Gegnerfeldern (0 = gesperrt).
+static func walk_cost(state: GameState, map: HexMap) -> Callable:
+	var base := cost_func(state, map)
+	var enemies := enemy_cells(state)
+	if enemies.is_empty():
+		return base
+	return func(cell: Vector2i) -> int:
+		return 0 if enemies.has(cell) else int(base.call(cell))
+
+
+## Felder, die der Spieler mit hoechstens steps Schritten erreicht (-1 = beliebig),
+## Startfeld zuerst. Gleiche Regeln wie make_move_to (Gegnerfelder gesperrt).
+static func reachable(state: GameState, map: HexMap, player: int, steps: int) -> Array[Vector2i]:
+	return map.reachable(state.players[player]["pos"], state.occupied_cells(player), steps, walk_cost(state, map))
 
 
 ## Von wo aus kann man an diesem Objekt arbeiten? Gewaesser vom Feld selbst
@@ -457,6 +491,7 @@ static func _maybe_advance(state: GameState) -> void:
 			Diplomacy.season_ends(state)  # noch in der alten Jahreszeit auswerten
 		state.round_number += 1
 		Buildings.produce(state)  # Gebaeude liefern jede neue Runde
+		Combat.pursue(state, state.map)  # Verfolger gehen 1 Feld auf Spieler zu
 	state.turn_player = next
 	for i in state.group(next):
 		state.players[i]["done"] = false
@@ -509,13 +544,15 @@ static func _validate_typed(state: GameState, map: HexMap, move: Dictionary, obj
 			var blocked := state.occupied_cells(player)
 			var prev: Vector2i = me["pos"]
 			var total := 0
+			var cost := walk_cost(state, map)
+			var enemies := enemy_cells(state)
 			for raw in path:
 				var c := _cell(raw)
 				if not map.are_neighbors(prev, c):
 					return "Weg springt von %s nach %s" % [prev, c]
-				var step := step_cost(state, map, c)
+				var step: int = cost.call(c)
 				if step <= 0:
-					return _blocked_reason(state, map, c)
+					return ENEMY_BLOCKS if enemies.has(c) else _blocked_reason(state, map, c)
 				if blocked.has(c):
 					return "Feld %s ist besetzt" % c
 				total += step
@@ -1005,7 +1042,7 @@ static func plan_route(state: GameState, map: HexMap, player: int, target: Vecto
 	var start: Vector2i = me["pos"]
 	if target == start or not map.is_walkable(target):
 		return {}
-	var true_cost := cost_func(state, map)
+	var true_cost := walk_cost(state, map)
 	var occupied := state.occupied_cells(player)
 	if occupied.has(target):
 		return {}
@@ -1108,7 +1145,7 @@ static func make_route_moves(state: GameState, map: HexMap, target: Vector2i) ->
 		for c in seg:
 			p.append([c.x, c.y])
 		moves.append({"type": TYPE_MOVE, "player": state.current_player, "round": state.round_number,
-			"path": p, "cost": map.path_cost(seg, cost_func(state, map))})
+			"path": p, "cost": map.path_cost(seg, walk_cost(state, map))})
 	if moves.is_empty():
 		return {"error": "Keine Schritte mehr – nächste Runde weiter"}
 	return {"moves": moves, "turns": plan["turns"]}
@@ -1125,6 +1162,7 @@ static func has_feature(state: GameState, feature: String) -> bool:
 ## Ist das Spiel vorbei? Liefert
 ##   {"over": bool, "winner": Spielerindex oder -1, "team": bool (alle gewinnen),
 ##    "draw": bool, "lost": bool (alle verlieren), "reason": String}
+## Siegtyp "gegner" (Abenteuer) zusaetzlich "platz": {Spielerindex: Platz} (siehe _finish_placed).
 ## Rein aus dem Spielstand berechnet (gleich auf allen Geraeten, replay-fest).
 static func check_winner(state: GameState) -> Dictionary:
 	var res := {"over": false, "winner": -1, "team": false, "draw": false, "lost": false, "reason": ""}
@@ -1158,6 +1196,17 @@ static func check_winner(state: GameState) -> Dictionary:
 				res["over"] = true
 				res["lost"] = true
 				res["reason"] = "Der Winter ist vorbei – nur %d von %d Aufträgen geschafft." % [total, target]
+		"gegner":
+			# Vorbei, wenn alle Gegner besiegt sind (mindestens einer muss besiegt
+			# worden sein, sonst endet eine Partie ohne Gegner sofort) oder beim
+			# Rundenlimit. Ergebnis ist eine Platzierung nach Siegen (_finish_placed).
+			var won := 0
+			for p in state.players:
+				won += GameModes.siege(p)
+			if state.gegner.is_empty() and won > 0:
+				_finish_placed(res, state, func(p): return GameModes.siege(p), "Alle Gegner besiegt")
+			elif limit_reached:
+				_finish_placed(res, state, func(p): return GameModes.siege(p), "Rundenlimit erreicht")
 		_:
 			# "points" und alle anderen mit Rundenlimit: Punkte entscheiden.
 			if limit_reached:
@@ -1185,6 +1234,52 @@ static func _best_player(state: GameState, score: Callable) -> Dictionary:
 		elif a == best_score:
 			tie = true
 	return {"index": maxi(0, best), "tie": tie, "score": best_score}
+
+
+## Platzierung nach Wert (absteigend), Teams zaehlen gemeinsam: {Spielerindex: Platz}.
+## Gleicher Wert = gleicher Platz, der naechste Platz zaehlt die Gruppen davor
+## (z. B. 3, 3, 1 Siege -> Platz 1, 1, 3). Mitglieder eines Teams teilen den Platz.
+static func placement(state: GameState, score: Callable) -> Dictionary:
+	var groups := {}  # erstes Mitglied -> Wert der Gruppe
+	for i in state.players.size():
+		var g := state.group(i)
+		if g.min() != i:
+			continue
+		var a := 0
+		for j in g:
+			a += int(score.call(state.players[j]))
+		groups[i] = a
+	var out := {}
+	for i in state.players.size():
+		var mine := int(groups[state.group(i).min()])
+		var place := 1
+		for k in groups:
+			if int(groups[k]) > mine:
+				place += 1
+		out[i] = place
+	return out
+
+
+## Ende mit Platzierung: res["platz"] = {Spielerindex: Platz}. Steht genau eine
+## Gruppe auf Platz 1, ist sie winner; teilen sich mehrere Platz 1, gewinnen sie
+## gemeinsam (team = true, winner = erster davon, draw = false).
+static func _finish_placed(res: Dictionary, state: GameState, score: Callable, lead: String) -> void:
+	var platz := placement(state, score)
+	res["over"] = true
+	res["platz"] = platz
+	var firsts := []
+	for i in platz:
+		if int(platz[i]) == 1 and state.group(i).min() == i:
+			firsts.append(i)
+	res["winner"] = int(firsts[0])
+	res["team"] = firsts.size() > 1
+	var names := []
+	for i in firsts:
+		names.append(winner_label(state, i))
+	if firsts.size() > 1:
+		res["reason"] = "%s – gemeinsam auf Platz 1: %s" % [lead, ", ".join(names)]
+	else:
+		res["reason"] = "%s – %s hat die meisten Siege" % [lead, names[0]]
 
 
 ## "Name" oder "Team A (Name, Name)".
@@ -1286,7 +1381,7 @@ static func _project_entries(state: GameState, map: HexMap, objects: WorldObject
 	var me := state.players[player]
 	for pid in ids:
 		var cur := entry if not entry.is_empty() else {"project": pid, "contrib": {}}
-		var rest := Projects.remaining(cur)
+		var rest := Projects.remaining(state, village, cur)
 		var item := ""
 		var amount := 1
 		for it in rest:

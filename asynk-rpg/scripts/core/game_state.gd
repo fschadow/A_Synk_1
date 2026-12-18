@@ -64,6 +64,8 @@ var sites: Dictionary = {}
 var projekte: Dictionary = {}
 ## Fertige Bruecken (Projekt "bruecke"): Dorffelder; Fluss in 2 Feldern Umkreis kostet 1 Schritt
 var bruecken: Array[Vector2i] = []
+## Fertige Projekte je Dorf (Kosten-Stufe, siehe Projects.cost_for): Dorf-ID -> Anzahl
+var projekt_stufe: Dictionary = {}
 ## Gegner (nur mit Feature combat): id -> {"cell", "kind", "hp", "max_hp"} (siehe Combat)
 var gegner: Dictionary = {}
 ## Karte fuer die Sicht mit Hoehen (nicht gespeichert, setzt GameSession).
@@ -366,6 +368,7 @@ func to_dict() -> Dictionary:
 			"werkzeug": p.get("werkzeug", {}).duplicate(),
 			"fahrzeug": p.get("fahrzeug", []).duplicate(),
 			"ruf_bonus": int(p.get("ruf_bonus", 0)),
+			"siege": int(p.get("siege", 0)),
 			"camp": [p["camp"].x, p["camp"].y],
 			"store": p["store"].duplicate(),
 			"goal": null if p.get("goal") == null else [p["goal"].x, p["goal"].y],
@@ -393,6 +396,7 @@ func to_dict() -> Dictionary:
 		"offer_seq": offer_seq,
 		"projekte": projekte.duplicate(true),
 		"bruecken": bruecken.map(func(c: Vector2i) -> Array: return [c.x, c.y]),
+		"projekt_stufe": projekt_stufe.duplicate(),
 		"gegner": Combat.gegner_to_dict(gegner),
 	}
 
@@ -427,6 +431,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			"werkzeug": _int_dict(p.get("werkzeug", {})),
 			"fahrzeug": Array(p.get("fahrzeug", [])).map(func(x): return str(x)),
 			"ruf_bonus": int(p.get("ruf_bonus", 0)),
+			"siege": int(p.get("siege", 0)),
 			"camp": Vector2i(int(p.get("camp", p["pos"])[0]), int(p.get("camp", p["pos"])[1])),
 			"store": _read_inventory(p.get("store", {})),
 			"goal": _read_cell(p.get("goal")),
@@ -473,6 +478,7 @@ static func from_dict(d: Dictionary) -> GameState:
 			var c = _read_cell(raw)
 			if c != null and not s.bruecken.has(c):
 				s.bruecken.append(c)
+	s.projekt_stufe = _int_dict(d.get("projekt_stufe", {}))
 	for o in d.get("offers", []):
 		if o is Dictionary:
 			var clean := {"id": str(o["id"]), "from": int(o["from"]), "to": int(o["to"]), "round": int(o.get("round", 1)),

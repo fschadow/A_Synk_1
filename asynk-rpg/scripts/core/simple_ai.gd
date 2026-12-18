@@ -45,8 +45,7 @@ static func next_moves(state: GameState, map: HexMap, objects: WorldObjects) -> 
 		if route.has("moves"):
 			return route["moves"]
 	# Felder in Reichweite, naechste zuerst. Zum Abbauen braucht es noch einen Schritt.
-	var cells := map.reachable(me["pos"], state.occupied_cells(state.current_player),
-		steps, GameRules.cost_func(state, map))
+	var cells := GameRules.reachable(state, map, state.current_player, steps)
 	var tried := {}
 	for cell in cells:
 		# Objekte auf dem Feld und Gewaesser daneben (Fischen vom Ufer aus).
